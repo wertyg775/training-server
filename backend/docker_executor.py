@@ -1,4 +1,4 @@
-"""Small Docker adapter shared by the CLI and a future Django worker."""
+"""Docker adapter used by the execution service and management commands."""
 
 import json
 import os

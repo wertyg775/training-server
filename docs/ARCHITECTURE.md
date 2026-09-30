@@ -142,7 +142,7 @@ existing containers by saved identity. A Docker outage retains the reservation.
 `cancel_training_job` records cancellation and stops or signals the relevant
 execution. `run_training_job --image` remains a manual troubleshooting command.
 The worker reconciles active executions before polling queued jobs and sweeps
-expired datasets periodically. The standalone CLI does not participate in this queue.
+expired datasets periodically.
 
 Authentication, authorization, multi-host scheduling, asynchronous project
 imports, and remote blob storage remain outside the current API surface.

@@ -14,6 +14,7 @@ from django.test import TestCase, TransactionTestCase
 from django.utils import timezone
 
 from backend.build_image import run_build, write_json
+from backend.docker_executor import LABEL, ContainerNotFound, DockerExecutor
 from backend.models import ContainerExecution, Project, TrainingJob
 from backend.services.executions import (
     GPUUnavailable,
@@ -27,7 +28,6 @@ from backend.services.executions import (
     reconcile_execution,
     reserve_job,
 )
-from training_server.executor import LABEL, ContainerNotFound, DockerExecutor
 
 DEVICES = {
     "0": "GPU-00000000-0000-0000-0000-000000000000",

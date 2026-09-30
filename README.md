@@ -73,8 +73,7 @@ example projects remains optional: `uv run python manage.py seed_projects`.
 
 ```bash
 uv run pre-commit run --all-files
-uv run python manage.py test backend
-uv run python -m unittest discover -s tests -v
+uv run python manage.py test tests
 npm --prefix frontend test
 npm --prefix frontend run build
 ```
@@ -177,7 +176,7 @@ Run the opt-in integration tests to build/run that example and verify a stale
 lockfile fails its image build (requires Docker and image/package downloads):
 
 ```bash
-TRAINING_DOCKER_TESTS=1 uv run python manage.py test backend.test_environments
+TRAINING_DOCKER_TESTS=1 uv run python manage.py test tests.test_environments
 ```
 
 ### Training datasets and retention
@@ -271,10 +270,9 @@ run to browse folders and download individual files; the project snapshot stays
 unchanged. Training code can write to `/output` or save within `/app`: new or
 changed regular files under `/app` are collected after the container stops and
 appear under `project-files/` in Outputs. Files elsewhere in the container are
-not collected. Startup-check outputs are discarded after the check.
-The older `train-submit` / `gpu-run submit` commands remain standalone and do not
-update Django job records. Environment validation is a smoke check, not training
-completion, and does not start dataset expiry.
+not collected. Startup-check outputs are discarded after the check. Environment
+validation is a smoke check, not training completion, and does not start dataset
+expiry.
 
 Jobs move from `queued` to `building` to `running`, then `finished` (exit code zero), `failed`,
 or `cancelled`. Completion reconciliation uses Docker's finish timestamp, so
@@ -296,7 +294,7 @@ database, and storage configuration for the worker and manual commands. An
 exclusive process lock prevents duplicate workers. Operation locks serialize
 container actions without keeping database transactions open. SQLite uses
 immediate transactions for claims; PostgreSQL uses row locks. GPU reservation
-constraints apply to Django-managed jobs; standalone CLI jobs are independent.
+constraints apply to Django-managed jobs.
 
 On restart, the worker resumes monitoring existing containers by saved ID or
 deterministic name. A live image builder retains an inherited lock and may finish

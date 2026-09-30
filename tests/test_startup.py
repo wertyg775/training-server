@@ -8,11 +8,11 @@ from unittest.mock import Mock, patch
 from django.test import TestCase
 from django.utils import timezone
 
+from backend.docker_executor import ContainerNotFound, DockerExecutor
 from backend.models import Dataset, Project, TrainingJob
 from backend.services.executions import reconcile_execution, reserve_job
 from backend.services.projects import dataset_path
 from backend.services.training import confirm_training, submit_training
-from training_server.executor import ContainerNotFound, DockerExecutor
 
 
 class StartupTests(TestCase):

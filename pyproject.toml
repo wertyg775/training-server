@@ -15,13 +15,9 @@ dependencies = [
     "packaging>=25,<27",
 ]
 
-[project.scripts]
-train-submit = "training_server.cli:submit_main"
-gpu-runner = "training_server.cli:main"
-
 [tool.setuptools.packages.find]
-where = ["src", "."]
-include = ["training_server*", "backend*"]
+where = ["."]
+include = ["backend*"]
 
 [dependency-groups]
 dev = [

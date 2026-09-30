@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path, PurePosixPath
 from unittest.mock import patch
 
-from training_server.executor import LABEL, DockerExecutor
+from backend.docker_executor import LABEL, DockerExecutor
 
 
 class ExecutorTests(unittest.TestCase):
@@ -59,7 +59,7 @@ class ExecutorTests(unittest.TestCase):
                 archive_path = Path(root) / "archive.tar"
                 archive_path.write_bytes(data)
                 with patch(
-                    "training_server.executor.subprocess.Popen",
+                    "backend.docker_executor.subprocess.Popen",
                     side_effect=lambda *args, **kwargs: real_popen(
                         ["cat", str(archive_path)],
                         stdout=kwargs["stdout"],
@@ -95,7 +95,7 @@ class ExecutorTests(unittest.TestCase):
                 archive.addfile(member, io.BytesIO(b"model"))
             real_popen = subprocess.Popen
             with patch(
-                "training_server.executor.subprocess.Popen",
+                "backend.docker_executor.subprocess.Popen",
                 side_effect=lambda *args, **kwargs: real_popen(
                     ["cat", str(archive_path)],
                     stdout=kwargs["stdout"],
@@ -166,7 +166,7 @@ class ExecutorTests(unittest.TestCase):
     def test_missing_container_is_distinct_from_docker_outage(self):
         import subprocess
 
-        from training_server.executor import ContainerNotFound
+        from backend.docker_executor import ContainerNotFound
 
         for stderr in (
             "Error: No such object: abc",

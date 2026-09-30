@@ -1,5 +1,5 @@
 """Django discovers Command classes in modules here.
 
-The future runworker.py will implement Command(BaseCommand).handle() and call
-training_server.executor.DockerExecutor directly.
+Each command's Command(BaseCommand).handle() calls backend.docker_executor.
+DockerExecutor directly.
 """

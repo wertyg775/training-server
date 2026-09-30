@@ -11,11 +11,11 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase
 from django.utils import timezone
 
+from backend.docker_executor import ContainerNotFound
 from backend.models import ContainerExecution, Dataset, Project, TrainingJob
 from backend.services.executions import cancel_job, reconcile_execution, start_job
 from backend.services.projects import cleanup_datasets, dataset_path, upload_dataset
 from backend.services.training import submit_training
-from training_server.executor import ContainerNotFound
 
 
 class DatasetTests(TestCase):

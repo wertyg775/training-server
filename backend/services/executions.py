@@ -20,9 +20,9 @@ from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 
 from backend.build_image import write_json
+from backend.docker_executor import ContainerNotFound, DockerExecutor
 from backend.models import ContainerExecution, Dataset, TrainingJob
 from backend.services.projects import cleanup_datasets, dataset_path
-from training_server.executor import ContainerNotFound, DockerExecutor
 
 ACTIVE = ["building", "starting", "running"]
 DOCKER_ERRORS = (OSError, ValueError, subprocess.SubprocessError)
