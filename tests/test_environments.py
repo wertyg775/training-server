@@ -20,7 +20,7 @@ from backend.services.training import (
     validate_environment,
     validate_uv_project,
 )
-from backend.tests import UV_PROJECT_FILES
+from tests.test_projects import UV_PROJECT_FILES
 
 
 class ProjectMetadataTests(SimpleTestCase):
