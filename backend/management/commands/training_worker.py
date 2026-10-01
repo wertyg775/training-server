@@ -4,6 +4,7 @@ import logging
 import signal
 import subprocess
 import threading
+from contextlib import contextmanager
 from pathlib import Path
 
 from django.conf import settings
@@ -35,6 +36,22 @@ class Command(BaseCommand):
     def handle(self, *args, **options):
         if options["poll_interval"] <= 0 or settings.TRAINING_BUILD_TIMEOUT <= 0:
             raise CommandError("Poll interval and build timeout must be positive.")
+        with self._worker_lock():
+            worker = self._build_worker(options["gpus"])
+            stop = self._stop_event()
+            self.stdout.write("Training worker started. Polling the database queue.")
+            self._sweep(
+                worker,
+                stop,
+                once=options["once"],
+                poll_interval=options["poll_interval"],
+            )
+            self.stdout.write(
+                "Worker stopped; saved attempts will be recovered on its next start."
+            )
+
+    @contextmanager
+    def _worker_lock(self):
         with file_lock(
             Path(settings.TRAINING_WORK_ROOT).resolve() / "worker.lock"
         ) as acquired:
@@ -42,33 +59,30 @@ class Command(BaseCommand):
                 raise CommandError(
                     "A training worker is already running for this work directory."
                 )
+            yield
+
+    def _build_worker(self, gpus):
+        try:
+            return TrainingWorker(gpus)
+        except (OSError, ValueError, subprocess.SubprocessError) as exc:
+            raise CommandError(str(exc)) from exc
+
+    def _stop_event(self):
+        """Return an event set when SIGINT/SIGTERM is received."""
+        stop = threading.Event()
+        for signum in (signal.SIGINT, signal.SIGTERM):
+            signal.signal(signum, lambda *_: stop.set())
+        return stop
+
+    def _sweep(self, worker, stop, *, once, poll_interval):
+        while not stop.is_set():
             try:
-                worker = TrainingWorker(options["gpus"])
-            except (OSError, ValueError, subprocess.SubprocessError) as exc:
-                raise CommandError(str(exc)) from exc
-            stop = threading.Event()
-            handlers = {}
-            if threading.current_thread() is threading.main_thread():
-                for signum in (signal.SIGINT, signal.SIGTERM):
-                    handlers[signum] = signal.getsignal(signum)
-                    signal.signal(signum, lambda *_: stop.set())
-            self.stdout.write("Training worker started. Polling the database queue.")
-            try:
-                while not stop.is_set():
-                    try:
-                        worker.tick(stop=stop)
-                    except DatabaseError:
-                        close_old_connections()
-                        logger.exception(
-                            "Database unavailable; retrying after the poll interval"
-                        )
-                    if options["once"]:
-                        break
-                    stop.wait(options["poll_interval"])
-            finally:
-                for signum, handler in handlers.items():
-                    signal.signal(signum, handler)
+                worker.tick(stop=stop)
+            except DatabaseError:
                 close_old_connections()
-            self.stdout.write(
-                "Worker stopped; saved attempts will be recovered on its next start."
-            )
+                logger.exception(
+                    "Database unavailable; retrying after the poll interval"
+                )
+            if once:
+                break
+            stop.wait(poll_interval)
