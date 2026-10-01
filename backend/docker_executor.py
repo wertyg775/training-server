@@ -12,6 +12,8 @@ from pathlib import Path, PurePosixPath
 
 LABEL = "training-server.managed"
 
+LOG_FETCH_LINES = 50_000
+
 
 class ContainerNotFound(ValueError):
     pass
@@ -149,6 +151,21 @@ class DockerExecutor:
         self.inspect(container)
         # Inherit both streams: Docker sends container stderr to CLI stderr.
         subprocess.run(["docker", "logs", container], check=True, timeout=60)
+
+    def logs_since(self, container: str, since: str = ""):
+        """Return (stdout, stderr) log text since a Docker --since timestamp.
+
+        Both streams carry Docker's --timestamps prefix on every line.
+        """
+        self.inspect(container)
+        command = ["docker", "logs", "--timestamps", "--tail", str(LOG_FETCH_LINES)]
+        if since:
+            command += ["--since", since]
+        command.append(container)
+        result = subprocess.run(
+            command, capture_output=True, text=True, check=True, timeout=120
+        )
+        return result.stdout, result.stderr
 
     def stop(self, container: str):
         self.inspect(container)

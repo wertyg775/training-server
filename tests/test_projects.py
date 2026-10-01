@@ -149,6 +149,7 @@ class ProjectImportTests(TestCase):
             [str(newest.pk), str(oldest.pk)],
         )
         self.assertEqual(executions[0]["training_job_id"], str(job.pk))
+        self.assertEqual(executions[0]["project_id"], str(project.pk))
         self.assertEqual(executions[0]["project_name"], "Demo")
         self.assertEqual(executions[0]["entrypoint"], "train.py")
         self.assertEqual(executions[0]["exit_code"], 0)

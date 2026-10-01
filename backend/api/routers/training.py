@@ -7,7 +7,12 @@ from ninja import Router, Schema
 from pydantic import Field
 
 from backend.api.schemas import DatasetResponse, ErrorResponse
-from backend.models import Project, TrainingJob
+from backend.models import MetricPoint, Project, TrainingJob
+from backend.services.metrics import (
+    ingest_metrics_file,
+    job_progress,
+    selected_execution,
+)
 from backend.services.projects import ProjectNotReady
 from backend.services.training import (
     confirm_training,
@@ -59,6 +64,46 @@ class TrainingJobListResponse(Schema):
     dataset: DatasetResponse | None
 
 
+class ProgressResponse(Schema):
+    epoch_current: int | None
+    epoch_total: int | None
+    elapsed_seconds: float | None
+    eta_seconds: float | None
+
+
+class ExecutionSummaryResponse(Schema):
+    """The active or newest attempt, so the run page can show its outcome."""
+
+    id: UUID
+    state: str
+    assigned_gpu: str
+    exit_code: int | None
+    started_at: datetime | None
+    finished_at: datetime | None
+
+
+class TrainingDetailResponse(TrainingResponse):
+    active_execution_id: UUID | None
+    execution: ExecutionSummaryResponse | None
+    progress: ProgressResponse | None
+
+
+class MetricPointResponse(Schema):
+    step: int
+    epoch: int
+    value: float
+    logged_at: datetime
+
+
+class MetricSeriesResponse(Schema):
+    name: str
+    points: list[MetricPointResponse]
+
+
+class LogsResponse(Schema):
+    lines: list[str]
+
+
 @router.get("/training-jobs", response=list[TrainingJobListResponse])
 def get_training_jobs(request):
     """List all training jobs across projects, newest first."""
@@ -98,13 +143,107 @@ def create_training_request(request, project_id: UUID, payload: TrainingRequest)
 
 @router.get(
     "/{project_id}/training-jobs/{job_id}",
-    response={200: TrainingResponse, 404: ErrorResponse},
+    response={200: TrainingDetailResponse, 404: ErrorResponse},
 )
 def get_training_request(request, project_id: UUID, job_id: UUID):
     job = TrainingJob.objects.filter(pk=job_id, project_id=project_id).first()
     if job is None:
         return 404, {"detail": "Training request not found."}
-    return job
+    execution = selected_execution(job)
+    return {
+        "id": job.pk,
+        "project_id": job.project_id,
+        "entrypoint": job.entrypoint,
+        "arguments": job.arguments,
+        "requested_gpu": job.requested_gpu,
+        "dockerfile_source": job.dockerfile_source,
+        "startup_check": job.startup_check,
+        "dataset_target": job.dataset_target,
+        "environment_validation": job.environment_validation,
+        "created_at": job.created_at,
+        "status": job.status,
+        "finished_at": job.finished_at,
+        "error": job.error,
+        "dataset": job.dataset,
+        "active_execution_id": execution.pk if execution else None,
+        "execution": (
+            {
+                "id": execution.pk,
+                "state": execution.state,
+                "assigned_gpu": execution.assigned_gpu,
+                "exit_code": execution.exit_code,
+                "started_at": execution.started_at,
+                "finished_at": execution.finished_at,
+            }
+            if execution
+            else None
+        ),
+        "progress": None if job.startup_check else job_progress(job),
+    }
+
+
+@router.get(
+    "/{project_id}/training-jobs/{job_id}/metrics",
+    response={200: list[MetricSeriesResponse], 404: ErrorResponse},
+)
+def get_training_metrics(
+    request,
+    project_id: UUID,
+    job_id: UUID,
+    names: str = "",
+    execution_id: UUID | None = None,
+):
+    """Per-series metric points, newest last, for an execution of this job.
+
+    Defaults to the active execution, else the newest attempt. While running,
+    the metrics file is ingested first so polling sees fresh per-epoch data.
+    """
+    job = TrainingJob.objects.filter(pk=job_id, project_id=project_id).first()
+    if job is None:
+        return 404, {"detail": "Training request not found."}
+    if execution_id is not None:
+        execution = job.executions.filter(pk=execution_id).first()
+        if execution is None:
+            return 404, {"detail": "Execution not found."}
+    else:
+        execution = selected_execution(job)
+    if execution is not None and execution.state == "running":
+        try:
+            ingest_metrics_file(execution)
+        except (OSError, ValueError):
+            pass  # serve the stored points when the output is unavailable
+    if execution is None:
+        return []
+    points = MetricPoint.objects.filter(execution=execution)
+    wanted = {name.strip() for name in names.split(",") if name.strip()}
+    if wanted:
+        points = points.filter(name__in=wanted)
+    series: dict[str, list] = {}
+    for point in points.order_by("epoch", "step", "logged_at"):
+        series.setdefault(point.name, []).append(
+            {
+                "step": point.step,
+                "epoch": point.epoch,
+                "value": point.value,
+                "logged_at": point.logged_at,
+            }
+        )
+    return [{"name": name, "points": values} for name, values in series.items()]
+
+
+@router.get(
+    "/{project_id}/training-jobs/{job_id}/logs",
+    response={200: LogsResponse, 404: ErrorResponse},
+)
+def get_training_logs(request, project_id: UUID, job_id: UUID, tail: int = 200):
+    """Recent container log lines of the active or newest execution."""
+    job = TrainingJob.objects.filter(pk=job_id, project_id=project_id).first()
+    if job is None:
+        return 404, {"detail": "Training request not found."}
+    execution = selected_execution(job)
+    lines = execution.log_tail.splitlines() if execution else []
+    tail = max(1, min(tail, 1000))
+    return {"lines": lines[-tail:]}
 
 
 @router.get(

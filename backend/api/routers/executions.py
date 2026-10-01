@@ -11,6 +11,7 @@ router = Router(tags=["executions"])
 class ExecutionListResponse(Schema):
     id: UUID
     training_job_id: UUID
+    project_id: UUID
     project_name: str
     entrypoint: str
     state: str

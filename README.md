@@ -179,6 +179,83 @@ lockfile fails its image build (requires Docker and image/package downloads):
 TRAINING_DOCKER_TESTS=1 uv run python manage.py test tests.test_environments
 ```
 
+### Monitoring training runs
+
+Training containers have no network access, so the server reads metrics and
+logs from the bind-mounted output directory and Docker itself. Append one JSON
+object per line to `$GPU_JOB_OUTPUT_DIR/metrics.jsonl` for every epoch (or
+logging step):
+
+```json
+{"epoch": 12, "step": 12300, "loss": 0.4213, "lr": 0.0003}
+```
+
+Metric names are arbitrary (`loss`, `val_loss`, `accuracy`, `grad_norm`, ...);
+only numeric values are stored, and `epoch`/`step` are optional but at least
+one is needed per line for distinct points. A tiny dependency-free helper for a
+PyTorch loop:
+
+```python
+import json, os
+
+class MetricsLogger:
+    def __init__(self):
+        out = os.environ.get("GPU_JOB_OUTPUT_DIR")
+        self.path = os.path.join(out, "metrics.jsonl") if out else None
+
+    def log(self, epoch, step=0, **metrics):
+        if self.path:
+            with open(self.path, "a") as handle:
+                handle.write(
+                    json.dumps({"epoch": epoch, "step": step, **metrics}) + "\n"
+                )
+
+logger = MetricsLogger()
+for epoch in range(1, epochs + 1):
+    ...  # train one epoch
+    logger.log(epoch, step=optimizer.step_count, loss=loss.item())
+```
+
+Any stdout line that is exactly one JSON object with the same schema is also
+parsed, so a plain `print(json.dumps(record))` per epoch works without code
+changes. Points are stored idempotently (duplicates are ignored) and capped at
+10,000 per metric name per execution.
+
+While a job runs, the worker ingests on every poll; the API also ingests the
+metrics file on read, so polling endpoints show fresh per-epoch data. Read the
+results:
+
+- `GET /api/projects/<id>/training-jobs/<job>` adds `progress` (current/total
+  epoch, elapsed, ETA when `--epochs` was set) and `active_execution_id`.
+- `GET /api/projects/<id>/training-jobs/<job>/metrics?names=loss,val_loss`
+  returns per-series points, newest last. Optional `execution_id` selects an
+  attempt; the default is the active or newest one.
+- `GET /api/projects/<id>/training-jobs/<job>/logs?tail=200` returns the most
+  recent captured log lines (full logs persist as `logs.txt` in the worker's
+  work directory; the last 8,000 characters are kept on the execution).
+
+Metrics are only ingested for real training runs; startup checks discard
+their output as before.
+
+### Live run dashboard
+
+Clicking a row on **Training Jobs** or **Executions** opens the run page. It has
+a live training view and a completed view, switched on the job status:
+
+- **Live** (queued/building/running): progress header (status, epoch bar with
+  elapsed/ETA), a large chart for the primary metric (`loss` when present, else
+  the first logged), a grid of panels for every other series, and a streaming
+  log console with auto-scroll. Polls every 5s.
+- **Completed** (finished/failed/cancelled/checked): result header with the
+  attempt outcome (exit code, ran-for duration, finished time, error), per-series
+  stat cards (final value, best value, points logged), static charts and the full
+  log console. Polling stops once the job is terminal; metrics and logs stay
+  viewable.
+
+Charts are hand-rolled SVG with a shared hover crosshair, latest-value badges,
+and min/max markers — no chart library. The full monitoring plan is in
+`docs/MONITORING.md`.
+
 ### Training datasets and retention
 
 Select a Python file and upload an optional dataset separately. For a single file,

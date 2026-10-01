@@ -6,6 +6,7 @@ from pathlib import PurePosixPath
 
 from django.core.exceptions import ValidationError
 from django.db import models
+from django.utils import timezone
 
 
 class Project(models.Model):
@@ -181,6 +182,15 @@ class ContainerExecution(models.Model):
         default=State.STARTING,
     )
     output_path = models.TextField(blank=True)
+    log_tail = models.TextField(
+        blank=True,
+        help_text="Last captured container log characters (capped).",
+    )
+    metrics_state = models.JSONField(
+        default=dict,
+        blank=True,
+        help_text="Ingestion bookkeeping: metrics file offset, log timestamp.",
+    )
     exit_code = models.IntegerField(null=True, blank=True)
     error = models.TextField(blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -200,5 +210,31 @@ class ContainerExecution(models.Model):
                 condition=models.Q(state__in=["building", "starting", "running"])
                 & ~models.Q(assigned_gpu=""),
                 name="one_active_execution_per_gpu",
+            ),
+        ]
+
+
+class MetricPoint(models.Model):
+    """One ingested training metric value from the metrics file or stdout.
+
+    Epoch and step default to 0 when the source line omits them; the unique
+    constraint makes re-ingestion idempotent across both channels.
+    """
+
+    execution = models.ForeignKey(
+        ContainerExecution, on_delete=models.CASCADE, related_name="metric_points"
+    )
+    name = models.CharField(max_length=64)
+    value = models.FloatField()
+    epoch = models.PositiveIntegerField(default=0)
+    step = models.PositiveBigIntegerField(default=0)
+    logged_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        ordering = ["epoch", "step", "logged_at"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["execution", "name", "step", "epoch"],
+                name="unique_metric_point",
             ),
         ]

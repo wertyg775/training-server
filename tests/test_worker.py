@@ -207,7 +207,7 @@ class WorkerTests(TestCase):
             reconcile_execution(attempt.pk, DockerExecutor())
         self.assertEqual(
             [call.args[0] for call in run.call_args_list],
-            ["inspect", "create", "inspect", "inspect", "start", "inspect"],
+            ["inspect", "create", "inspect", "inspect", "start", "inspect", "inspect"],
         )
         attempt.refresh_from_db()
         self.assertEqual(attempt.state, "running")

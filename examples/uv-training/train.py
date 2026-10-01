@@ -14,18 +14,31 @@ def main():
     args = parser.parse_args()
     if args.epochs < 1:
         parser.error("epochs must be positive")
+    output = os.environ.get("GPU_JOB_OUTPUT_DIR")
+    metrics = Path(output) / "metrics.jsonl" if output else None
+    if metrics:
+        metrics.parent.mkdir(parents=True, exist_ok=True)
     x = np.arange(1, 6, dtype=float)
     y = 2 * x
     weight = 0.0
-    for _ in range(args.epochs):
+    for epoch in range(1, args.epochs + 1):
         weight -= 0.01 * float(np.mean(2 * x * (weight * x - y)))
+        loss = float(np.mean((weight * x - y) ** 2))
+        if metrics:
+            with metrics.open("a") as handle:
+                handle.write(
+                    json.dumps(
+                        {"epoch": epoch, "step": epoch, "loss": loss, "lr": 0.01}
+                    )
+                    + "\n"
+                )
     result = {
         "epochs": args.epochs,
         "weight": weight,
         "loss": float(np.mean((weight * x - y) ** 2)),
     }
     print(json.dumps(result))
-    if output := os.environ.get("GPU_JOB_OUTPUT_DIR"):
+    if output:
         directory = Path(output)
         directory.mkdir(parents=True, exist_ok=True)
         (directory / "metrics.json").write_text(json.dumps(result) + "\n")

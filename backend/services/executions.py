@@ -22,6 +22,7 @@ from django.utils.dateparse import parse_datetime
 from backend.build_image import write_json
 from backend.docker_executor import ContainerNotFound, DockerExecutor
 from backend.models import ContainerExecution, Dataset, TrainingJob
+from backend.services.metrics import monitor_execution
 from backend.services.projects import cleanup_datasets, dataset_path
 
 ACTIVE = ["building", "starting", "running"]
@@ -33,6 +34,7 @@ def list_executions():
     return (
         ContainerExecution.objects.select_related("training_job__project")
         .annotate(
+            project_id=F("training_job__project_id"),
             project_name=F("training_job__project__name"),
             entrypoint=F("training_job__entrypoint"),
         )
@@ -354,8 +356,10 @@ def _reconcile(attempt, executor):
         ContainerExecution.objects.filter(pk=attempt.pk).update(
             state="running", started_at=attempt.started_at or started
         )
+        monitor_execution(attempt, executor, container)
     elif state["Status"] in ["exited", "dead"]:
         executor.capture_project_files(container, Path(attempt.output_path))
+        monitor_execution(attempt, executor, container)
         completed = parse_datetime(state.get("FinishedAt", ""))
         if completed is None or completed.year < 2000:
             completed = timezone.now()
