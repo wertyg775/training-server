@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Training Server — Checkpoint Quiz 1 — Answer Schema</title>
+<style>
+  :root { color-scheme: light; }
+  html, body {
+    background: #ffffff;
+    color: #000000;
+  }
+  body {
+    font-family: "Times New Roman", Georgia, serif;
+    max-width: 48rem;
+    margin: 0 auto;
+    padding: 2.5rem 1.25rem 5rem;
+    line-height: 1.55;
+    font-size: 1.05rem;
+  }
+  h1 { font-size: 1.7rem; border-bottom: 2px solid #000; padding-bottom: 0.5rem; }
+  h2 { font-size: 1.3rem; margin-top: 2.5rem; border-bottom: 1px solid #999; padding-bottom: 0.25rem; }
+  .meta { font-style: italic; margin-top: 0.25rem; }
+  .schema-banner {
+    border: 1.5px solid #000;
+    padding: 0.9rem 1.1rem;
+    margin: 1.5rem 0;
+  }
+  .schema-banner .label {
+    font-variant: small-caps;
+    letter-spacing: 0.05em;
+    font-weight: bold;
+    display: block;
+    margin-bottom: 0.35rem;
+  }
+  code {
+    font-family: "Courier New", Courier, monospace;
+    font-size: 0.92em;
+    background: #fff;
+    border: 1px solid #ccc;
+    padding: 0 0.25rem;
+  }
+  /* No counter-reset on ol.schema: Q numbering is continuous across sections (Q1..Q50). */
+  ol.schema { list-style: none; padding-left: 0; }
+  ol.schema > li {
+    counter-increment: a;
+    margin: 1.1rem 0;
+    padding-left: 4rem;
+    position: relative;
+    break-inside: avoid;
+  }
+  ol.schema > li::before {
+    content: "Q" counter(a);
+    position: absolute;
+    left: 0;
+    font-weight: bold;
+  }
+  .letter { font-weight: bold; }
+  .why { display: block; margin-top: 0.15rem; font-size: 0.95rem; }
+  footer {
+    margin-top: 3rem;
+    border-top: 1px solid #999;
+    padding-top: 0.6rem;
+    font-size: 0.9rem;
+    font-style: italic;
+  }
+</style>
+</head>
+<body>
+
+<h1>Checkpoint Quiz 1 &mdash; Answer Schema</h1>
+<p class="meta">Companion to <code>docs/tutorial/checkpoint-quiz.html</code> &middot; 50 answers &middot; one best answer per question</p>
+
+<div class="schema-banner">
+  <span class="label">Schema</span>
+  This file is the explicit answer schema (marking scheme) for Checkpoint Quiz 1.
+  Each entry states the correct option letter and the reasoning, with the source
+  location in the codebase. Open it only after attempting all 50 questions.
+  Scoring: 1 point per correct answer; target 40/50.
+</div>
+
+<h2>Section A &mdash; Projects, imports &amp; snapshots (Q1&ndash;Q6)</h2>
+
+<ol class="schema">
+  <li><span class="letter">B.</span><span class="why">Imports run synchronously in the request: materialize, commit, resolve the commit, mark <code>ready</code>, return 201. Nothing is deferred to a worker. <code>services/projects.py:import_project</code></span></li>
+  <li><span class="letter">C.</span><span class="why">Uploads are re-committed into a fresh repository created with <code>git init --template=</code> and a fixed identity, so no uploaded Git metadata or user config is trusted. <code>services/projects.py:import_project</code></span></li>
+  <li><span class="letter">B.</span><span class="why">On failure, partial storage is removed, the retained record gets <code>status=failed</code> plus an error, and <code>ImportFailure</code> carries the project to the router as a 400 failed-project response.</span></li>
+  <li><span class="letter">C.</span><span class="why">The scrubbed environment prevents credential-prompt hangs, <code>GIT_CONFIG_*</code> injection, non-HTTPS protocols, and hooks/redirects smuggled via imported content (<code>core.hooksPath=/dev/null</code>, <code>http.followRedirects=false</code>). <code>services/projects.py:_git</code></span></li>
+  <li><span class="letter">A.</span><span class="why">Browsing walks Git tree objects from <code>&lt;commit&gt;^{tree}</code> via <code>git ls-tree -z</code>, so only committed content is visible and server paths are never exposed. <code>services/projects.py:list_project_files</code></span></li>
+  <li><span class="letter">D.</span><span class="why">Symlinks (mode 120000) and submodules (commit objects) are listed with their type but never followed or expanded. <code>services/projects.py:_tree_entries</code></span></li>
+</ol>
+
+<h2>Section B &mdash; Datasets (Q7&ndash;Q11)</h2>
+
+<ol class="schema">
+  <li><span class="letter">A.</span><span class="why"><code>upload_dataset</code> initializes <code>expires_at = now + 1 day</code>; assignment/holding clears it, and completion re-arms it 24 h after the run ends.</span></li>
+  <li><span class="letter">B.</span><span class="why"><code>submit_training</code> checks project match, no <code>deleted_at</code>, not expired, no existing job assignment, and that <code>dataset_path(dataset)</code> is a directory &mdash; under <code>select_for_update</code>.</span></li>
+  <li><span class="letter">C.</span><span class="why"><code>TrainingJob.dataset</code> is a <code>OneToOneField</code>; <code>submit_training</code> additionally rejects datasets already referenced by any job. <code>models.py</code></span></li>
+  <li><span class="letter">C.</span><span class="why"><code>hold_dataset</code> re-validates liveness under a row lock and sets <code>expires_at = None</code>, protecting the payload from the sweep during the run. <code>services/executions.py</code></span></li>
+  <li><span class="letter">D.</span><span class="why"><code>cleanup_datasets</code> skips datasets whose job is <code>queued</code>/<code>building</code>/<code>running</code>; it deletes only the payload, stamps <code>deleted_at</code>, and keeps all metadata and history.</span></li>
+</ol>
+
+<h2>Section C &mdash; Submission &amp; Dockerfile preparation (Q12&ndash;Q17)</h2>
+
+<ol class="schema">
+  <li><span class="letter">D.</span><span class="why"><code>job.clean()</code> runs before the snapshot lookup so malformed paths/GPU/arguments fail fast without touching the database. <code>services/training.py:submit_training</code></span></li>
+  <li><span class="letter">C.</span><span class="why"><code>clean()</code> requires a relative <code>.py</code> path without <code>..</code>, backslashes, or null bytes (checked via <code>PurePosixPath</code>). <code>models.py:TrainingJob.clean</code></span></li>
+  <li><span class="letter">A.</span><span class="why">Epochs become the argument list <code>["--epochs", "3"]</code>; blank epochs means an empty list and no extra arguments.</span></li>
+  <li><span class="letter">A.</span><span class="why">An existing root <code>Dockerfile</code> is preserved verbatim with <code>dockerfile_source="project"</code>. <code>prepare_dockerfile</code></span></li>
+  <li><span class="letter">D.</span><span class="why"><code>--locked</code> installs exactly the locked versions; a stale/incompatible lockfile makes the build fail rather than silently re-resolving.</span></li>
+  <li><span class="letter">B.</span><span class="why"><code>uv.toml</code> in the root is explicitly rejected &mdash; move settings into <code>[tool.uv]</code> or supply your own Dockerfile.</span></li>
+</ol>
+
+<h2>Section D &mdash; Generation rules &amp; environment validation (Q18&ndash;Q22)</h2>
+
+<ol class="schema">
+  <li><span class="letter">A.</span><span class="why">Candidates are tried in preference order 3.12, 3.13, 3.14, 3.11, 3.10 &mdash; the first compatible with <code>requires-python</code> wins, so 3.12. <code>validate_uv_project</code></span></li>
+  <li><span class="letter">B.</span><span class="why">The saved arguments are baked into <code>CMD</code> as a JSON exec array, so the image's default command runs the script with <code>--epochs N</code>.</span></li>
+  <li><span class="letter">D.</span><span class="why">Lockfile checks are structural (version 1, package list, root package matching canonicalized name/version); authoritative freshness is enforced by <code>uv sync --locked</code> at build time.</span></li>
+  <li><span class="letter">D.</span><span class="why">Check containers run with <code>--network none</code>, <code>--read-only</code>, tmpfs <code>/tmp</code> and <code>/output</code>, <code>--cap-drop ALL</code>, <code>no-new-privileges</code>, the server's UID/GID, capped at 120 s. <code>validate_environment</code></span></li>
+  <li><span class="letter">B.</span><span class="why">The CUDA check imports torch, asserts availability, and sums a CUDA tensor, with the container pinned via <code>--gpus device=&lt;requested_gpu&gt;</code>.</span></li>
+</ol>
+
+<h2>Section E &mdash; Worker, GPU reservations, locks &amp; builds (Q23&ndash;Q43)</h2>
+
+<ol class="schema">
+  <li><span class="letter">D.</span><span class="why">The active execution <em>is</em> the reservation &mdash; no separate table or GPU lock file exists; the partial unique constraint makes it authoritative. <code>services/executions.py:reserve_job</code></span></li>
+  <li><span class="letter">A.</span><span class="why"><code>one_active_execution_per_job</code> and <code>one_active_execution_per_gpu</code> are partial unique constraints over the active states; the GPU one excludes empty <code>assigned_gpu</code>. <code>models.py:ContainerExecution.Meta</code></span></li>
+  <li><span class="letter">D.</span><span class="why"><code>reserve_job</code> resolves both the request and every occupied GPU through the <code>nvidia-smi</code> index&rarr;UUID map, so UUID and index aliases collide correctly (also honoring pre-normalization rows). <code>resolve_gpu</code> + occupancy check.</span></li>
+  <li><span class="letter">B.</span><span class="why">Lock job row &rarr; active-execution checks &rarr; GPU resolution/occupancy &rarr; <code>hold_dataset</code> &rarr; insert execution and update job, all in one <code>atomic()</code> block.</span></li>
+  <li><span class="letter">C.</span><span class="why"><code>IntegrityError</code> &rarr; <code>GPUUnavailable</code>; the claiming loop treats it as "someone else won" and continues.</span></li>
+  <li><span class="letter">A.</span><span class="why">Queued jobs are iterated oldest-first (<code>created_at</code>, <code>id</code>); a claim only proceeds when the job's resolved GPU is in this worker's set and free.</span></li>
+  <li><span class="letter">D.</span><span class="why">The job is skipped and stays queued for a worker that manages that GPU. <code>TrainingWorker.tick</code></span></li>
+  <li><span class="letter">B.</span><span class="why">Docker outages preserve reservations; only a confirmed container absence finishes the execution and releases the GPU.</span></li>
+  <li><span class="letter">C.</span><span class="why">The worker lock is a non-blocking exclusive flock on <code>worker.lock</code> under the work root; a second instance raises <code>CommandError</code>. <code>management/commands/training_worker.py</code></span></li>
+  <li><span class="letter">B.</span><span class="why"><code>file_lock</code> yields <code>False</code> on <code>BlockingIOError</code>; callers skip instead of queueing. <code>services/executions.py:file_lock</code></span></li>
+  <li><span class="letter">D.</span><span class="why">Operation locks serialize container actions per execution while keeping SQL transactions short &mdash; Docker subprocess calls never happen inside a DB transaction.</span></li>
+  <li><span class="letter">C.</span><span class="why">Builds are subprocesses outside DB transactions so other GPUs keep progressing; results are durable on disk for crash recovery. <code>poll_build</code></span></li>
+  <li><span class="letter">C.</span><span class="why">The inherited build-lock FD keeps the lock held even if the worker dies, preventing duplicate builders; the parent closing its copy does not unlock the child's.</span></li>
+  <li><span class="letter">A.</span><span class="why">The builder polls its stop event and the <code>cancel</code> marker file; the worker creates that marker when cancellation is requested during a build.</span></li>
+  <li><span class="letter">A.</span><span class="why">Success transitions execution &rarr; <code>starting</code> (with the immutable digest) and job &rarr; <code>running</code>; container start happens in reconciliation.</span></li>
+  <li><span class="letter">B.</span><span class="why">Interrupted builds restart from the immutable snapshot with a fresh <code>build_token</code> (old context removed); the third interruption fails the job for manual retry.</span></li>
+  <li><span class="letter">C.</span><span class="why">Containers are created under the deterministic name <code>job-&lt;execution-id-hex&gt;</code>, which reconciliation uses when no saved container ID exists.</span></li>
+  <li><span class="letter">D.</span><span class="why"><code>tick()</code> reconciles first, then claims oldest-first, then sweeps datasets on its interval.</span></li>
+  <li><span class="letter">C.</span><span class="why">Poll 20 s, sweep 60 s (even idle), GPUs default <code>"0"</code>, build timeout 1800 s, work root <code>data/worker</code>. <code>settings.py</code> + command arguments</span></li>
+  <li><span class="letter">B.</span><span class="why">Cancellation stamps a timestamp under lock; the queued job is finished immediately, active executions are reconciled/stopped outside the transaction.</span></li>
+  <li><span class="letter">A.</span><span class="why">Restarts recover, never auto-retry; a live builder keeps its inherited lock and its durable result is consumed later.</span></li>
+</ol>
+
+<h2>Section F &mdash; Completion, outputs &amp; API surface (Q44&ndash;Q50)</h2>
+
+<ol class="schema">
+  <li><span class="letter">C.</span><span class="why">Status resolution: cancellation wins, then success, then failure; a successful startup check maps to <code>checked</code> instead of <code>finished</code>. <code>finish_execution</code></span></li>
+  <li><span class="letter">A.</span><span class="why"><code>finish_execution</code> requires the operation lock and confirmation that training stopped, then finishes job + attempt under row locks.</span></li>
+  <li><span class="letter">A.</span><span class="why">Expiry is re-armed to completion + 24 h, anchored on Docker's <code>FinishedAt</code> so monitoring delays don't shorten retention. <code>_finish_job</code></span></li>
+  <li><span class="letter">D.</span><span class="why">A pass is exit 0 or ~30 s still running; outputs are discarded, logs saved, report persisted before cleanup, job becomes <code>checked</code>.</span></li>
+  <li><span class="letter">B.</span><span class="why">Collection covers <code>/output</code> files plus changed regular files under <code>/app</code> via <code>docker diff</code>, stored under <code>project-files/</code>; startup-check outputs are discarded. <code>capture_project_files</code></span></li>
+  <li><span class="letter">A.</span><span class="why">The expected output path is recomputed from job/execution IDs; mismatches yield <code>None</code> and expose nothing. <code>services/outputs.py:_output_directory</code></span></li>
+  <li><span class="letter">B.</span><span class="why">The API supports index/UUID via <code>requested_gpu</code>; the frontend currently always submits GPU 0.</span></li>
+</ol>
+
+<footer>
+Answer schema for Checkpoint Quiz 1. Source material: <code>docs/ARCHITECTURE.md</code>,
+<code>backend/models.py</code>, <code>backend/services/executions.py</code>,
+<code>backend/services/training.py</code>, <code>backend/services/projects.py</code>,
+<code>backend/services/outputs.py</code>,
+<code>backend/management/commands/training_worker.py</code>,
+<code>backend/build_image.py</code>, <code>backend/docker_executor.py</code>,
+<code>backend/config/settings.py</code>, and the repository <code>README.md</code>.
+</footer>
+
+</body>
+</html>

@@ -1,0 +1,904 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Training Server — Checkpoint Quiz 1 (Codebase Flow &amp; Mechanisms)</title>
+<style>
+  :root { color-scheme: light; }
+  html, body {
+    background: #ffffff;
+    color: #000000;
+  }
+  body {
+    font-family: "Times New Roman", Georgia, serif;
+    max-width: 48rem;
+    margin: 0 auto;
+    padding: 2.5rem 1.25rem 5rem;
+    line-height: 1.55;
+    font-size: 1.05rem;
+  }
+  h1, h2, h3 {
+    font-family: Georgia, "Times New Roman", serif;
+    line-height: 1.25;
+  }
+  h1 { font-size: 1.7rem; border-bottom: 2px solid #000; padding-bottom: 0.5rem; }
+  h2 { font-size: 1.3rem; margin-top: 2.5rem; border-bottom: 1px solid #999; padding-bottom: 0.25rem; }
+  .meta { font-style: italic; margin-top: 0.25rem; }
+  .instructions {
+    border: 1.5px solid #000;
+    padding: 0.9rem 1.1rem;
+    margin: 1.5rem 0;
+  }
+  .instructions .label {
+    font-variant: small-caps;
+    letter-spacing: 0.05em;
+    font-weight: bold;
+    display: block;
+    margin-bottom: 0.35rem;
+  }
+  code {
+    font-family: "Courier New", Courier, monospace;
+    font-size: 0.92em;
+    background: #fff;
+    border: 1px solid #ccc;
+    padding: 0 0.25rem;
+  }
+  /* No counter-reset on ol.questions: Q numbering is continuous across sections (Q1..Q50). */
+  ol.questions { list-style: none; padding-left: 0; }
+  ol.questions > li {
+    counter-increment: q;
+    counter-reset: choice;
+    margin: 1.6rem 0;
+    padding-left: 3.4rem;
+    position: relative;
+    break-inside: avoid;
+  }
+  ol.questions > li::before {
+    content: "Q" counter(q) ".";
+    position: absolute;
+    left: 0;
+    font-weight: bold;
+  }
+  .choices { list-style: none; padding-left: 0; margin: 0.5rem 0 0; }
+  .choices li { margin: 0.3rem 0; padding-left: 1.6rem; position: relative; }
+  .choices li::before {
+    content: "(" counter(choice, upper-alpha) ")";
+    counter-increment: choice;
+    position: absolute;
+    left: 0;
+    font-weight: bold;
+  }
+  /* Tick box: injected by JS as first child of every option; shows a check
+     while picked, a check (green) on the correct option and a cross (red) on
+     a wrong pick after grading. */
+  .tickbox {
+    display: inline-block;
+    width: 0.95em; height: 0.95em;
+    border: 1.5px solid #000;
+    border-radius: 2px;
+    margin-right: 0.45rem;
+    vertical-align: -0.08em;
+    position: relative;
+    background: #fff;
+  }
+  .choices li.picked .tickbox::after,
+  .choices li.correct .tickbox::after {
+    content: "\2713";
+    position: absolute; top: -0.3em; left: 0.08em;
+    font-weight: bold; font-size: 0.95em; line-height: 1;
+  }
+  .choices li.correct .tickbox::after { color: #2d6a2d; }
+  .choices li.wrong .tickbox::after {
+    content: "\2717";
+    position: absolute; top: -0.32em; left: 0.06em;
+    font-weight: bold; font-size: 0.95em; line-height: 1;
+    color: #990000;
+  }
+  .topic-tag {
+    display: inline-block;
+    font-size: 0.78rem;
+    font-family: Georgia, serif;
+    font-variant: small-caps;
+    letter-spacing: 0.06em;
+    border: 1px solid #000;
+    padding: 0 0.4rem;
+    margin-bottom: 0.35rem;
+  }
+  .schema-note {
+    border: 1.5px solid #000;
+    padding: 0.9rem 1.1rem;
+    margin-top: 3rem;
+    font-variant: small-caps;
+    letter-spacing: 0.03em;
+  }
+  footer {
+    margin-top: 3rem;
+    border-top: 1px solid #999;
+    padding-top: 0.6rem;
+    font-size: 0.9rem;
+    font-style: italic;
+  }
+
+  /* ---- interactive quiz ---- */
+  #quiz-bar {
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    background: #fff;
+    border: 1.5px solid #000;
+    border-top: none;
+    padding: 0.6rem 1rem;
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+    font-family: Georgia, serif;
+  }
+  #quiz-bar button {
+    font: inherit;
+    padding: 0.25rem 0.9rem;
+    border: 1.5px solid #000;
+    background: #fff;
+    cursor: pointer;
+  }
+  #quiz-bar button:hover { background: #eee; }
+  #quiz-bar button:disabled { opacity: 0.4; cursor: default; }
+  #quiz-score { font-weight: bold; }
+  .choices li { cursor: pointer; border-radius: 3px; padding: 0.15rem 0.3rem 0.15rem 1.6rem; }
+  .choices li:hover { background: #f2f2f2; }
+  .choices li.picked { outline: 1.5px solid #000; background: #f7f7f7; }
+  .choices li.correct { background: #d9ead3; outline: 1.5px solid #2d6a2d; }
+  .choices li.wrong { background: #f4cccc; outline: 1.5px solid #990000; }
+  .choices li.dim { opacity: 0.55; }
+  .explanation {
+    display: none;
+    margin: 0.45rem 0 0;
+    padding: 0.55rem 0.8rem;
+    border-left: 3px solid #000;
+    background: #fafafa;
+    font-size: 0.92rem;
+  }
+  .graded .explanation { display: block; }
+  .graded .choices li { cursor: default; }
+  .graded .choices li:hover { background: inherit; }
+</style>
+</head>
+<body>
+
+<h1>Training Server &mdash; Checkpoint Quiz 1</h1>
+<p class="meta">Unit: Codebase flow, GPU worker, reservations, locks &amp; mechanisms &middot; 50 questions &middot; closed book</p>
+
+<div class="instructions">
+  <span class="label">Instructions</span>
+  All questions are multiple choice with exactly one best answer. The goal is a true
+  working model of the system: how an imported project becomes a queued job, how the
+  polling worker claims work, how GPUs are reserved, which locks serialize what, how
+  builds survive crashes, and how datasets and outputs age out. Questions tagged
+  <strong>[worker]</strong> concentrate on that machinery &mdash; not for its own sake,
+  but because it is the least visible part of the flow and the part you said you
+  understand least. Click an answer for each question, then press
+  <strong>Grade quiz</strong>: correct/incorrect marks and explanations are shown inline.
+  Target: 40/50 before moving on. A printable answer schema (letters + reasoning) is
+  also available in <code>docs/tutorial/checkpoint-quiz-schema.html</code>.
+</div>
+<div id="quiz-bar">
+  <span id="quiz-progress">0 / 50 answered</span>
+  <span id="quiz-score"></span>
+  <button id="grade-btn" type="button">Grade quiz</button>
+  <button id="reset-btn" type="button" hidden>Reset</button>
+</div>
+
+<h2>Section A &mdash; Projects, imports &amp; snapshots</h2>
+
+<ol class="questions">
+
+<li class="stem"><span class="topic-tag">imports</span>
+<p>What happens when <code>POST /api/projects/upload</code> or <code>POST /api/projects/git</code> completes successfully?</p>
+<ul class="choices">
+  <li>A background task is enqueued; the API returns 202 immediately.</li>
+  <li>The project is materialized and committed synchronously inside the HTTP request, returning 201 with the ready project.</li>
+  <li>The project is created in <code>importing</code> state and a worker later finishes it.</li>
+  <li>The ZIP is stored as-is and extracted lazily on first file browse.</li>
+</ul>
+</li>
+
+<li class="stem"><span class="topic-tag">imports</span>
+<p>For a ZIP upload, <code>import_project</code> builds a self-contained snapshot using which Git sequence?</p>
+<ul class="choices">
+  <li><code>git clone</code> from a temporary mirror of the extracted files.</li>
+  <li><code>git init</code>, <code>git add .</code>, <code>git commit -m upload</code> using the caller's Git config.</li>
+  <li><code>git init --template=</code>, then <code>git add --all --force</code>, then <code>git commit --allow-empty</code> as "Training Server".</li>
+  <li>No Git is used; the ZIP is kept and paths are resolved at read time.</li>
+</ul>
+</li>
+
+<li class="stem"><span class="topic-tag">imports</span>
+<p>How does <code>import_project</code> handle a failed materialization (e.g., invalid ZIP, unreachable remote)?</p>
+<ul class="choices">
+  <li>The <code>Project</code> row is deleted and the client retries.</li>
+  <li>Partial storage is removed, the record is kept with status <code>failed</code> and an error, and an <code>ImportFailure</code> carrying the project is raised (HTTP 400).</li>
+  <li>The project stays in <code>importing</code> state until a sweep cleans it.</li>
+  <li>The API returns 422 and creates no record.</li>
+</ul>
+</li>
+
+<li class="stem"><span class="topic-tag">security</span>
+<p>Why does <code>_git</code> rebuild the child environment (dropping <code>GIT_*</code> variables and setting <code>GIT_TERMINAL_PROMPT=0</code>, <code>GIT_CONFIG_NOSYSTEM=1</code>, <code>GIT_ALLOW_PROTOCOL=https</code>)?</p>
+<ul class="choices">
+  <li>To make git commands run faster in the request thread.</li>
+  <li>So imported repositories can use the host's configured remotes and hooks.</li>
+  <li>To prevent prompt-based credential hangs, config injection, non-HTTPS protocol use, and hook execution from imported content.</li>
+  <li>Because git cannot run inside Django without these variables.</li>
+</ul>
+</li>
+
+<li class="stem"><span class="topic-tag">browsing</span>
+<p>How does <code>list_project_files</code> resolve a requested directory path?</p>
+<ul class="choices">
+  <li>It walks <code>git ls-tree</code> objects starting at <code>&lt;commit&gt;^{tree}</code>, descending one tree per path part, so only committed content is ever exposed.</li>
+  <li>It lists the working tree on disk with <code>os.scandir</code>.</li>
+  <li>It queries the database for a cached file index stored at import time.</li>
+  <li>It checks out the commit into a temp directory and lists that.</li>
+</ul>
+</li>
+
+<li class="stem"><span class="topic-tag">browsing</span>
+<p>In the file browser, how are symlinks and submodules represented?</p>
+<ul class="choices">
+  <li>They are expanded to their targets so users can navigate through them.</li>
+  <li>They are filtered out entirely from listings.</li>
+  <li>They are converted to regular files during import.</li>
+  <li>They are reported as entries (typed <code>symlink</code> / <code>submodule</code>) but never followed or expanded.</li>
+</ul>
+</li>
+
+</ol>
+
+<h2>Section B &mdash; Datasets</h2>
+
+<ol class="questions">
+
+<li class="stem"><span class="topic-tag">datasets</span>
+<p>When is a freshly uploaded dataset's <code>expires_at</code> first set?</p>
+<ul class="choices">
+  <li>At upload time: 24 hours after upload, if it is never assigned to a job.</li>
+  <li>When the worker first claims a job using it.</li>
+  <li>After its first successful training run.</li>
+  <li>Never; only <code>deleted_at</code> is used.</li>
+</ul>
+</li>
+
+<li class="stem"><span class="topic-tag">datasets</span>
+<p>In <code>submit_training</code>, what must be true for an existing <code>dataset_id</code> to be attached to the new job?</p>
+<ul class="choices">
+  <li>Only that the dataset ID exists in the database.</li>
+  <li>The dataset belongs to the same project, has no <code>deleted_at</code>, is not expired, is not already assigned to any job, and its payload directory exists.</li>
+  <li>The dataset belongs to any ready project and is under 5 GiB.</li>
+  <li>The dataset has at least 24 hours remaining before expiry.</li>
+</ul>
+</li>
+
+<li class="stem"><span class="topic-tag">datasets</span>
+<p>Which model-level relationship enforces "one job per dataset"?</p>
+<ul class="choices">
+  <li>A unique constraint on <code>Dataset.expires_at</code>.</li>
+  <li>A foreign key from <code>Dataset</code> to <code>TrainingJob</code>.</li>
+  <li>A <code>OneToOneField</code> from <code>TrainingJob</code> to <code>Dataset</code>, plus an application check that no job already references the dataset.</li>
+  <li>A many-to-many table between jobs and datasets.</li>
+</ul>
+</li>
+
+<li class="stem"><span class="topic-tag">datasets</span>
+<p>What does <code>hold_dataset</code> do when a job is reserved or confirmed?</p>
+<ul class="choices">
+  <li>Copies the payload into the worker's work root.</li>
+  <li>Moves the dataset into the container image as a layer.</li>
+  <li>Re-checks that the dataset is alive (not deleted, not expired, directory present) under a row lock, then clears <code>expires_at</code> so the sweep cannot delete it mid-run.</li>
+  <li>Renames the payload directory to the execution ID.</li>
+</ul>
+</li>
+
+<li class="stem"><span class="topic-tag">datasets</span>
+<p>During <code>cleanup_datasets</code>, which dataset payload is actually deleted?</p>
+<ul class="choices">
+  <li>Any dataset whose <code>expires_at</code> has passed.</li>
+  <li>Only datasets belonging to failed projects.</li>
+  <li>Datasets are never deleted; only their metadata expires.</li>
+  <li>Any expired dataset, unless a job referencing it is still <code>queued</code>, <code>building</code>, or <code>running</code>; the row, <code>deleted_at</code> timestamp, job history and outputs are retained.</li>
+</ul>
+</li>
+
+</ol>
+
+<h2>Section C &mdash; Submission &amp; Dockerfile preparation</h2>
+
+<ol class="questions">
+
+<li class="stem"><span class="topic-tag">submission</span>
+<p>In <code>submit_training</code>, why is <code>job.clean()</code> called before the project snapshot is even queried?</p>
+<ul class="choices">
+  <li>To reserve the job ID in the database early.</li>
+  <li>Because Django requires <code>clean()</code> before <code>save()</code> on all models.</li>
+  <li>To acquire the dataset row lock before touching the project.</li>
+  <li>So cheap, pure-path validation (entrypoint shape, GPU format, argument types) fails fast before any snapshot lookup or record creation.</li>
+</ul>
+</li>
+
+<li class="stem"><span class="topic-tag">submission</span>
+<p>Which <code>TrainingJob.clean()</code> constraints apply to the entrypoint?</p>
+<ul class="choices">
+  <li>Any path within the project, including notebooks.</li>
+  <li>An absolute path under <code>/app</code>.</li>
+  <li>A relative <code>.py</code> path with no <code>..</code>, no backslashes, no null bytes, and no leading <code>/</code>.</li>
+  <li>Any file type, as long as it exists in the snapshot.</li>
+</ul>
+</li>
+
+<li class="stem"><span class="topic-tag">submission</span>
+<p>What is stored in <code>TrainingJob.arguments</code> when the user submits with <code>epochs=3</code>?</p>
+<ul class="choices">
+  <li><code>["--epochs", "3"]</code></li>
+  <li><code>{"epochs": 3}</code></li>
+  <li><code>"--epochs=3"</code> as a single string.</li>
+  <li>Nothing; epochs is a dedicated model column.</li>
+</ul>
+</li>
+
+<li class="stem"><span class="topic-tag">dockerfile</span>
+<p>If the snapshot already contains a root <code>Dockerfile</code>, what does <code>prepare_dockerfile</code> do?</p>
+<ul class="choices">
+  <li>It uses it verbatim and records <code>dockerfile_source = "project"</code>.</li>
+  <li>It appends the generated uv install steps to it.</li>
+  <li>It rejects the submission.</li>
+  <li>It replaces its <code>CMD</code> with the selected entrypoint.</li>
+</ul>
+</li>
+
+<li class="stem"><span class="topic-tag">dockerfile</span>
+<p>The generated Dockerfile's <code>RUN uv sync --locked --no-dev --no-editable</code> step exists primarily to guarantee what?</p>
+<ul class="choices">
+  <li>Faster builds by skipping dependency resolution.</li>
+  <li>That the image runs without root privileges.</li>
+  <li>That the image works on any Python version.</li>
+  <li>That the build installs exactly the versions locked in <code>uv.lock</code>; a stale or incompatible lockfile fails the build instead of silently changing dependencies.</li>
+</ul>
+</li>
+
+<li class="stem"><span class="topic-tag">dockerfile</span>
+<p>Which condition causes <code>prepare_dockerfile</code> to raise an error instead of generating a recipe?</p>
+<ul class="choices">
+  <li>A <code>.python-version</code> pin of 3.12.</li>
+  <li>A <code>uv.toml</code> file in the project root (the user must move settings into <code>[tool.uv]</code> or supply a Dockerfile).</li>
+  <li>A <code>[project]</code> table with dynamic metadata disabled.</li>
+  <li>A lockfile whose root package matches <code>pyproject.toml</code>'s name and version.</li>
+</ul>
+</li>
+
+</ol>
+
+<h2>Section D &mdash; Generation rules &amp; environment validation</h2>
+
+<ol class="questions">
+
+<li class="stem"><span class="topic-tag">dockerfile</span>
+<p>Given no <code>.python-version</code> and <code>requires-python = "&gt;=3.11"</code>, which image base does the generator pick?</p>
+<ul class="choices">
+  <li>It iterates candidates 3.12, 3.13, 3.14, 3.11, 3.10 in that order and picks the first compatible one &mdash; so 3.12.</li>
+  <li>The host's Python version.</li>
+  <li>3.11, the oldest compatible version.</li>
+  <li>3.14, the newest supported version.</li>
+</ul>
+</li>
+
+<li class="stem"><span class="topic-tag">dockerfile</span>
+<p>What does the generated image's default command look like?</p>
+<ul class="choices">
+  <li><code>python /app/&lt;entrypoint&gt;</code> only; arguments are supplied at container create time.</li>
+  <li><code>python /app/&lt;entrypoint&gt; --epochs N</code> (the selected script plus saved arguments), baked into <code>CMD</code> as a JSON exec array.</li>
+  <li>A shell script that reads <code>GPU_JOB_ARGS</code> from the environment.</li>
+  <li><code>uv run &lt;entrypoint&gt;</code>.</li>
+</ul>
+</li>
+
+<li class="stem"><span class="topic-tag">dockerfile</span>
+<p>How is the lockfile validated statically, and what is left to build time?</p>
+<ul class="choices">
+  <li>Full dependency resolution happens server-side; the build only copies files.</li>
+  <li>The server verifies every locked package's hash; nothing is checked at build time.</li>
+  <li>The lockfile is not validated at all.</li>
+  <li>The server checks lockfile structure (<code>version == 1</code>, package list) and that a root package matching the canonicalized project name/version exists; authoritative dependency/lock freshness checks happen during <code>uv sync --locked</code> in the build.</li>
+</ul>
+</li>
+
+<li class="stem"><span class="topic-tag">validation</span>
+<p>Under which runtime conditions do the import/CUDA/entrypoint check containers run?</p>
+<ul class="choices">
+  <li>Privileged with network access and unlimited duration.</li>
+  <li>Root user, writable filesystem, 30-minute limit.</li>
+  <li>They run on the host, not in Docker.</li>
+  <li>No network, read-only root filesystem, small writable tmpfs <code>/tmp</code> and <code>/output</code>, all capabilities dropped, no-new-privileges, running as the server's UID/GID, at most 120 seconds.</li>
+</ul>
+</li>
+
+<li class="stem"><span class="topic-tag">validation</span>
+<p>What does <code>--check-cuda</code> actually execute inside the check container, and on which GPU?</p>
+<ul class="choices">
+  <li><code>nvidia-smi</code> inside the image; any visible GPU.</li>
+  <li>A PyTorch assertion that CUDA is available and <code>torch.ones(1, device='cuda')</code> sums to 1, with the container pinned to the job's requested GPU.</li>
+  <li>A CUDA compiler pass over the project sources.</li>
+  <li>A driver-version compatibility matrix check.</li>
+</ul>
+</li>
+
+</ol>
+
+<h2>Section E &mdash; Worker, GPU reservations, locks &amp; builds</h2>
+
+<ol class="questions">
+
+<li class="stem"><span class="topic-tag">worker</span><span class="topic-tag">reservations</span>
+<p>In this codebase, what <em>is</em> a GPU reservation?</p>
+<ul class="choices">
+  <li>A row in a dedicated <code>GpuReservation</code> table with acquire/release timestamps.</li>
+  <li>An exclusive <code>flock</code> on a per-GPU file under the work root.</li>
+  <li>A Docker daemon configuration that pins the card to a container.</li>
+  <li>An active <code>ContainerExecution</code> row (state <code>building</code>, <code>starting</code>, or <code>running</code>) with a non-empty <code>assigned_gpu</code> &mdash; enforced by a partial unique constraint.</li>
+</ul>
+</li>
+
+<li class="stem"><span class="topic-tag">worker</span><span class="topic-tag">reservations</span>
+<p>Which two partial unique constraints does <code>ContainerExecution</code> declare in <code>models.py</code>?</p>
+<ul class="choices">
+  <li><code>one_active_execution_per_job</code>; <code>one_active_execution_per_gpu</code> (active states only, GPU constraint excluding empty <code>assigned_gpu</code>).</li>
+  <li>One active execution per project; one per image digest.</li>
+  <li>One execution per GPU per day; one per container name.</li>
+  <li>One active build per worker; one active container per worker.</li>
+</ul>
+</li>
+
+<li class="stem"><span class="topic-tag">worker</span><span class="topic-tag">gpu-identity</span>
+<p>Job X holds GPU <code>GPU-abc123&hellip;</code> (recorded by UUID). Job Y requests GPU <code>1</code>, which <code>nvidia-smi</code> maps to that same UUID. Why is Y rejected?</p>
+<ul class="choices">
+  <li>Docker refuses a second <code>--gpus device=</code> binding for the same card.</li>
+  <li>The worker keeps an in-memory set of busy indexes that never contains UUIDs.</li>
+  <li><code>nvidia-smi</code> refuses to report GPUs while containers run.</li>
+  <li><code>resolve_gpu</code> maps both request and every occupied execution's GPU through the same index&rarr;UUID table (this also honors reservations recorded before UUID normalization), so the alias collides with the active reservation.</li>
+</ul>
+</li>
+
+<li class="stem"><span class="topic-tag">worker</span><span class="topic-tag">claims</span>
+<p>Within <code>reserve_job</code>'s <code>transaction.atomic()</code> block, which sequence is correct?</p>
+<ul class="choices">
+  <li>Insert the execution first, then validate status and roll back on conflict.</li>
+  <li><code>select_for_update</code> the job &rarr; reject if the job or any execution is already active &rarr; resolve the GPU and check occupancy &rarr; <code>hold_dataset</code> &rarr; create the execution and update job status.</li>
+  <li>Resolve the GPU, release any old executions, then insert.</li>
+  <li>Ask Docker which GPUs are busy, then insert without row locking.</li>
+</ul>
+</li>
+
+<li class="stem"><span class="topic-tag">worker</span><span class="topic-tag">claims</span>
+<p>What happens when <code>reserve_job</code>'s insert raises <code>IntegrityError</code>?</p>
+<ul class="choices">
+  <li>The exception propagates and crashes the worker tick.</li>
+  <li>The conflicting execution is deleted so this claim can succeed.</li>
+  <li>It is converted to <code>GPUUnavailable</code>: a simultaneous claimant won either the job or the GPU, and the claiming loop simply moves on.</li>
+  <li>The worker sleeps for one poll interval and retries the same job.</li>
+</ul>
+</li>
+
+<li class="stem"><span class="topic-tag">worker</span><span class="topic-tag">claims</span>
+<p>How does the worker choose which queued job to claim?</p>
+<ul class="choices">
+  <li>It iterates queued jobs oldest-first (<code>created_at</code>, <code>id</code>) and claims the first whose resolved GPU is in the worker's configured GPU set and currently free.</li>
+  <li>It always claims the newest queued job.</li>
+  <li>It claims one job per configured GPU regardless of the requested GPU.</li>
+  <li>It claims all queued jobs for the first free GPU.</li>
+</ul>
+</li>
+
+<li class="stem"><span class="topic-tag">worker</span><span class="topic-tag">claims</span>
+<p>A queued job requests GPU 3, but the worker was started with <code>--gpus 0 1</code>. What does the tick do?</p>
+<ul class="choices">
+  <li>It claims the job anyway on GPU 0.</li>
+  <li>It fails the job permanently for requesting an unavailable GPU.</li>
+  <li>It starts a second worker process to handle GPU 3.</li>
+  <li>It skips the job (leaves it queued), because the resolved GPU is not in this worker's configured set.</li>
+</ul>
+</li>
+
+<li class="stem"><span class="topic-tag">worker</span><span class="topic-tag">reservations</span>
+<p>A training container is running when Docker becomes unreachable. On subsequent ticks, what happens to its GPU reservation?</p>
+<ul class="choices">
+  <li>It is released immediately so other jobs can proceed.</li>
+  <li>It is preserved: only a confirmed <code>ContainerNotFound</code> lets reconciliation finish the execution; outages keep the reservation and dataset until state can be confirmed.</li>
+  <li>It is transferred to the next queued job.</li>
+  <li>The worker exits so systemd can restart everything cleanly.</li>
+</ul>
+</li>
+
+<li class="stem"><span class="topic-tag">worker</span><span class="topic-tag">locks</span>
+<p>How is "one worker per <code>TRAINING_WORK_ROOT</code>" enforced?</p>
+<ul class="choices">
+  <li>A heartbeat row in a <code>Worker</code> database table.</li>
+  <li>A Docker daemon lock keyed by hostname.</li>
+  <li>An exclusive non-blocking <code>fcntl.flock</code> on <code>&lt;TRAINING_WORK_ROOT&gt;/worker.lock</code>; a second instance raises <code>CommandError</code>.</li>
+  <li>Multiple workers are supported and split the queue by GPU.</li>
+</ul>
+</li>
+
+<li class="stem"><span class="topic-tag">worker</span><span class="topic-tag">locks</span>
+<p>What is the behavior of <code>file_lock</code> when the lock is already held?</p>
+<ul class="choices">
+  <li>It blocks until the holder releases it.</li>
+  <li>With <code>fcntl.flock(LOCK_EX | LOCK_NB)</code>, it catches <code>BlockingIOError</code> and yields <code>False</code> so callers skip rather than wait.</li>
+  <li>It retries with backoff for up to 60 seconds.</li>
+  <li>It force-releases the other holder's lock.</li>
+</ul>
+</li>
+
+<li class="stem"><span class="topic-tag">worker</span><span class="topic-tag">locks</span>
+<p>What is the per-attempt operation lock (<code>&lt;WORK_ROOT&gt;/&lt;execution-id&gt;/operation.lock</code>) for?</p>
+<ul class="choices">
+  <li>Reserving the GPU for that execution.</li>
+  <li>Protecting the output directory from concurrent writes by the container.</li>
+  <li>Storing the last poll result between ticks.</li>
+  <li>Serializing container-facing actions (reconcile, finish, create/start) per execution so two processes cannot act on the same attempt at once &mdash; without holding a database transaction open across Docker subprocess calls.</li>
+</ul>
+</li>
+
+<li class="stem"><span class="topic-tag">worker</span><span class="topic-tag">builds</span>
+<p>Why do image builds run in a separate subprocess (<code>python -m backend.build_image</code>) launched by the worker?</p>
+<ul class="choices">
+  <li>Docker builds cannot run inside Django applications.</li>
+  <li>The build needs root privileges the worker lacks.</li>
+  <li>Builds execute outside database transactions, so monitoring, cancellation, and GPU claims for other jobs continue while one image builds; the child writes a durable <code>result.json</code> the worker consumes later.</li>
+  <li>To keep the worker's memory footprint small.</li>
+</ul>
+</li>
+
+<li class="stem"><span class="topic-tag">worker</span><span class="topic-tag">builds</span>
+<p>How is a build subprocess prevented from being duplicated after a worker restart?</p>
+<ul class="choices">
+  <li>The child heartbeats to the worker and exits if unanswered.</li>
+  <li>A unique name in a <code>Builders</code> table prevents a second launch.</li>
+  <li>The child is started with <code>start_new_session=True</code> and inherits the build lock's file descriptor via <code>pass_fds</code>; if the worker dies, the lock remains held, and the restarted worker's <code>poll_build</code> sees it held and skips.</li>
+  <li>Systemd guarantees only one child per service.</li>
+</ul>
+</li>
+
+<li class="stem"><span class="topic-tag">worker</span><span class="topic-tag">builds</span>
+<p>In <code>poll_build</code>, when the build lock is held by a living builder and the job's cancellation was requested, what does the worker do?</p>
+<ul class="choices">
+  <li>It touches a <code>cancel</code> marker file in the build directory, which the builder observes in its poll loop and treats as cancellation.</li>
+  <li>It force-kills the builder process.</li>
+  <li>It waits for the build to finish, then ignores its result.</li>
+  <li>It does nothing; cancellation during builds is impossible.</li>
+</ul>
+</li>
+
+<li class="stem"><span class="topic-tag">worker</span><span class="topic-tag">builds</span>
+<p>When <code>poll_build</code> finds a valid, successful <code>result.json</code> with no pending cancellation, what transition occurs?</p>
+<ul class="choices">
+  <li>The execution moves to <code>starting</code> with the immutable image digest saved, the job status becomes <code>running</code>, and the container is started by later reconciliation.</li>
+  <li>The job goes straight to <code>running</code> and the container starts in the same tick.</li>
+  <li>The build is re-run to verify reproducibility.</li>
+  <li>The result is discarded and the build restarts.</li>
+</ul>
+</li>
+
+<li class="stem"><span class="topic-tag">worker</span><span class="topic-tag">recovery</span>
+<p>An image builder was interrupted (no <code>result.json</code>). Which recovery behavior is correct?</p>
+<ul class="choices">
+  <li>The job fails permanently on the first interruption.</li>
+  <li>The build restarts from the saved snapshot with a fresh <code>build_token</code> (and the old context directory is removed, so stale files can never become the result); after three interrupted launches, the job fails for manual retry.</li>
+  <li>The worker waits indefinitely for the original builder.</li>
+  <li>The GPU reservation is released and the job returns to <code>queued</code>.</li>
+</ul>
+</li>
+
+<li class="stem"><span class="topic-tag">worker</span><span class="topic-tag">recovery</span>
+<p>How does the worker reconnect with a training container whose saved <code>container_id</code> is absent (e.g., created but never recorded)?</p>
+<ul class="choices">
+  <li>It lists all host containers and adopts labeled ones.</li>
+  <li>It creates a brand-new container from the image tag.</li>
+  <li>It uses the deterministic name <code>job-&lt;execution-id-hex&gt;</code>, under which the container was created, and re-inspects it.</li>
+  <li>It requeues the job from scratch.</li>
+</ul>
+</li>
+
+<li class="stem"><span class="topic-tag">worker</span><span class="topic-tag">scheduling</span>
+<p>Which ordering describes a single <code>TrainingWorker.tick()</code>?</p>
+<ul class="choices">
+  <li>Claim queued jobs &rarr; reconcile active executions &rarr; sweep datasets.</li>
+  <li>Sweep datasets &rarr; claim &rarr; reconcile.</li>
+  <li>Reconcile and claim run concurrently in threads.</li>
+  <li>Close stale DB connections &rarr; reap finished builder children &rarr; reconcile active executions (building: <code>poll_build</code>; others: <code>reconcile_execution</code>) &rarr; claim oldest queued jobs per free configured GPU &rarr; periodic dataset sweep.</li>
+</ul>
+</li>
+
+<li class="stem"><span class="topic-tag">worker</span><span class="topic-tag">config</span>
+<p>Which set of defaults is correct for the worker and related settings?</p>
+<ul class="choices">
+  <li>Poll 60 s; sweep every 10 min; <code>TRAINING_GPUS</code> empty; build timeout 900 s.</li>
+  <li>Poll 5 s; sweep every 5 min; GPUs <code>0,1</code> by default.</li>
+  <li>Poll 20 s (<code>--poll-interval</code>); dataset sweep every 60 s even with an empty queue; <code>TRAINING_GPUS</code> default <code>"0"</code>; <code>TRAINING_BUILD_TIMEOUT</code> 1800 s; work root <code>data/worker</code>.</li>
+  <li>Poll 20 s; sweep only when jobs are active.</li>
+</ul>
+</li>
+
+<li class="stem"><span class="topic-tag">worker</span><span class="topic-tag">cancellation</span>
+<p>What does <code>cancel_job</code> do for a <code>running</code> job versus a <code>queued</code> one?</p>
+<ul class="choices">
+  <li>Both are handled identically inside one transaction, including Docker calls.</li>
+  <li>It stamps <code>cancel_requested_at</code> under a row lock; a queued job with no active execution is finished as <code>cancelled</code> immediately, while an active execution is stopped/reconciled outside the transaction &mdash; no Docker or filesystem work happens while holding the DB lock.</li>
+  <li>It deletes the job and its executions.</li>
+  <li>It only works for queued jobs.</li>
+</ul>
+</li>
+
+<li class="stem"><span class="topic-tag">worker</span><span class="topic-tag">restarts</span>
+<p>Which statement about worker restarts and training attempts is correct?</p>
+<ul class="choices">
+  <li>Neither a worker restart nor a Docker outage starts a second training attempt; existing attempts are recovered by saved identity, and a live builder inherited its lock and may still finish, its result consumed on next start.</li>
+  <li>A restart automatically retries any failed training once.</li>
+  <li>A restart requeues all running jobs to <code>queued</code>.</li>
+  <li>A restart checkpoints containers and resumes from the last epoch.</li>
+</ul>
+</li>
+
+</ol>
+
+<h2>Section F &mdash; Completion, outputs &amp; API surface</h2>
+
+<ol class="questions">
+
+<li class="stem"><span class="topic-tag">worker</span><span class="topic-tag">lifecycle</span>
+<p>In <code>finish_execution</code>, how is the job's final status chosen?</p>
+<ul class="choices">
+  <li>By the container's exit code alone.</li>
+  <li>By which state the execution was in (<code>building</code>/<code>running</code>).</li>
+  <li><code>cancelled</code> if <code>cancel_requested_at</code> is set, else <code>finished</code> if the attempt succeeded, else <code>failed</code>; a successful startup check instead becomes <code>checked</code>.</li>
+  <li>By comparing <code>finished_at</code> with the dataset deadline.</li>
+</ul>
+</li>
+
+<li class="stem"><span class="topic-tag">worker</span><span class="topic-tag">lifecycle</span>
+<p>What precondition does <code>finish_execution</code> document for its caller?</p>
+<ul class="choices">
+  <li>The caller must hold the attempt's operation lock and establish that training has actually stopped (container exited or removed).</li>
+  <li>The caller must hold the worker lock.</li>
+  <li>The caller must hold a lock on the dataset payload.</li>
+  <li>No precondition; it is safe from any context.</li>
+</ul>
+</li>
+
+<li class="stem"><span class="topic-tag">datasets</span>
+<p>When a job completes (success, failure, or cancellation), how is the dataset's retention deadline computed?</p>
+<ul class="choices">
+  <li>24 hours after the completion time passed to <code>finish_execution</code>, which for container exits comes from Docker's <code>FinishedAt</code> &mdash; so delayed monitoring does not shorten the window.</li>
+  <li>24 hours from when cleanup next runs.</li>
+  <li>24 hours from the job's <code>created_at</code>.</li>
+  <li>The dataset is retained forever after any use.</li>
+</ul>
+</li>
+
+<li class="stem"><span class="topic-tag">worker</span><span class="topic-tag">startup-check</span>
+<p>For a startup check, which outcome is a <em>pass</em>, and what happens to its outputs?</p>
+<ul class="choices">
+  <li>Only a zero exit within 30 seconds; outputs are archived to the Outputs page.</li>
+  <li>Any exit within 30 seconds counts as pass.</li>
+  <li>A successful image build alone passes.</li>
+  <li>Zero exit, or the container still running after ~30 seconds; the report is persisted on the job before cleanup, the container is stopped/removed, output files are discarded, logs stay on the job, and the job becomes <code>checked</code>.</li>
+</ul>
+</li>
+
+<li class="stem"><span class="topic-tag">outputs</span>
+<p>Which files from a stopped training container are collected into Outputs?</p>
+<ul class="choices">
+  <li>Everything under the container's root filesystem.</li>
+  <li>Files written to the mounted <code>/output</code>, plus new or changed <em>regular files</em> under <code>/app</code> detected via <code>docker diff</code> (<code>A /app/</code>, <code>C /app/</code> lines), saved under <code>project-files/</code>; startup-check outputs are discarded instead.</li>
+  <li>Only files matching <code>*.pt</code> and <code>*.ckpt</code>.</li>
+  <li>Only <code>/output</code>; <code>/app</code> changes are dropped because snapshots are immutable.</li>
+</ul>
+</li>
+
+<li class="stem"><span class="topic-tag">outputs</span>
+<p>How does <code>_output_directory</code> in the outputs service protect the listing/download endpoints?</p>
+<ul class="choices">
+  <li>It recomputes the expected path (<code>TRAINING_OUTPUT_ROOT/&lt;job-id&gt;/&lt;execution-id&gt;</code>) and returns <code>None</code> on any mismatch, so a tampered or legacy path exposes nothing.</li>
+  <li>It trusts <code>execution.output_path</code> as stored.</li>
+  <li>It hashes the directory contents and compares to the database.</li>
+  <li>It requires the execution to be in <code>running</code> state.</li>
+</ul>
+</li>
+
+<li class="stem"><span class="topic-tag">api</span>
+<p>Which statement about GPU selection in the API/frontend is currently true?</p>
+<ul class="choices">
+  <li>The frontend discovers GPUs via an endpoint and lets users pick any index.</li>
+  <li>The API accepts <code>requested_gpu</code> as an index or full UUID, but the frontend currently submits to GPU 0.</li>
+  <li>GPU selection is rejected by the schema.</li>
+  <li>The frontend queries <code>nvidia-smi</code> directly in the browser.</li>
+</ul>
+</li>
+
+</ol>
+
+<div class="schema-note">
+End of questions &mdash; press <strong>Grade quiz</strong> above to score yourself and
+reveal explanations. The printable answer schema is in
+<code>docs/tutorial/checkpoint-quiz-schema.html</code>.
+</div>
+
+<footer>
+End of Checkpoint Quiz 1. Source material: <code>docs/ARCHITECTURE.md</code>,
+<code>backend/models.py</code>, <code>backend/services/executions.py</code>,
+<code>backend/services/training.py</code>, <code>backend/services/projects.py</code>,
+<code>backend/services/outputs.py</code>,
+<code>backend/management/commands/training_worker.py</code>,
+<code>backend/build_image.py</code>, <code>backend/docker_executor.py</code>,
+<code>backend/config/settings.py</code>, and the repository <code>README.md</code>.
+</footer>
+
+<script>
+(function () {
+  "use strict";
+
+  // Answer key, Q1-Q50. Sections concatenated in order for readability.
+  var KEY = (
+    "BCBCAD" +          // A: Projects, imports & snapshots (Q1-6)
+    "ABCCD" +           // B: Datasets (Q7-11)
+    "DCAADB" +          // C: Submission & Dockerfile preparation (Q12-17)
+    "ABDDB" +           // D: Generation rules & validation (Q18-22)
+    "DADBCADBCBDCCAABCDCBA" + // E: Worker, GPUs, locks & builds (Q23-43)
+    "CAADBAB"           // F: Completion, outputs & API (Q44-50)
+  ).split("");
+
+  var WHY = [
+    "Imports run synchronously in the request: materialize, commit, resolve the commit, mark ready, return 201. services/projects.py:import_project",
+    "Uploads are re-committed into a fresh repo created with git init --template= and a fixed identity, so no uploaded Git metadata or user config is trusted.",
+    "On failure, partial storage is removed, the retained record gets status=failed plus an error, and ImportFailure carries the project to the router as a 400.",
+    "The scrubbed environment prevents credential-prompt hangs, GIT_CONFIG_* injection, non-HTTPS protocols, and hooks smuggled via imported content.",
+    "Browsing walks Git tree objects from <commit>^{tree} via git ls-tree -z, so only committed content is visible and server paths are never exposed.",
+    "Symlinks (mode 120000) and submodules (commit objects) are listed with their type but never followed or expanded.",
+    "upload_dataset initializes expires_at = now + 1 day; assignment/holding clears it, and completion re-arms it 24 h after the run ends.",
+    "submit_training checks project match, no deleted_at, not expired, no existing job assignment, and that the payload directory exists \u2014 under select_for_update.",
+    "TrainingJob.dataset is a OneToOneField; submit_training additionally rejects datasets already referenced by any job.",
+    "hold_dataset re-validates liveness under a row lock and sets expires_at = None, protecting the payload from the sweep during the run.",
+    "cleanup_datasets skips datasets whose job is queued/building/running; it deletes only the payload, stamps deleted_at, and keeps all metadata and history.",
+    "job.clean() runs before the snapshot lookup so malformed paths/GPU/arguments fail fast without touching the database.",
+    "clean() requires a relative .py path without .., backslashes, or null bytes (checked via PurePosixPath).",
+    "Epochs become the argument list [\"--epochs\", \"3\"]; blank epochs means an empty list and no extra arguments.",
+    "An existing root Dockerfile is preserved verbatim with dockerfile_source=\"project\".",
+    "--locked installs exactly the locked versions; a stale/incompatible lockfile makes the build fail rather than silently re-resolving.",
+    "uv.toml in the root is explicitly rejected \u2014 move settings into [tool.uv] or supply your own Dockerfile.",
+    "Candidates are tried in preference order 3.12, 3.13, 3.14, 3.11, 3.10 \u2014 the first compatible with requires-python wins, so 3.12.",
+    "The saved arguments are baked into CMD as a JSON exec array, so the image's default command runs the script with --epochs N.",
+    "Lockfile checks are structural (version 1, package list, root package matching canonicalized name/version); authoritative freshness is enforced by uv sync --locked at build time.",
+    "Check containers run with --network none, --read-only, tmpfs /tmp and /output, --cap-drop ALL, no-new-privileges, the server's UID/GID, capped at 120 s.",
+    "The CUDA check imports torch, asserts availability, and sums a CUDA tensor, with the container pinned via --gpus device=<requested_gpu>.",
+    "The active execution IS the reservation \u2014 no separate table or GPU lock file exists; the partial unique constraint makes it authoritative.",
+    "one_active_execution_per_job and one_active_execution_per_gpu are partial unique constraints over the active states; the GPU one excludes empty assigned_gpu.",
+    "reserve_job resolves both the request and every occupied GPU through the nvidia-smi index\u2192UUID map, so UUID and index aliases collide correctly.",
+    "Lock job row \u2192 active-execution checks \u2192 GPU resolution/occupancy \u2192 hold_dataset \u2192 insert execution and update job, all in one atomic() block.",
+    "IntegrityError \u2192 GPUUnavailable; the claiming loop treats it as \"someone else won\" and continues.",
+    "Queued jobs are iterated oldest-first (created_at, id); a claim only proceeds when the job's resolved GPU is in this worker's set and free.",
+    "The job is skipped and stays queued for a worker that manages that GPU.",
+    "Docker outages preserve reservations; only a confirmed container absence finishes the execution and releases the GPU.",
+    "The worker lock is a non-blocking exclusive flock on worker.lock under the work root; a second instance raises CommandError.",
+    "file_lock yields False on BlockingIOError; callers skip instead of queueing.",
+    "Operation locks serialize container actions per execution while keeping SQL transactions short \u2014 Docker subprocess calls never happen inside a DB transaction.",
+    "Builds are subprocesses outside DB transactions so other GPUs keep progressing; results are durable on disk for crash recovery.",
+    "The inherited build-lock FD keeps the lock held even if the worker dies, preventing duplicate builders.",
+    "The builder polls its stop event and the cancel marker file; the worker creates that marker when cancellation is requested during a build.",
+    "Success transitions execution \u2192 starting (with the immutable digest) and job \u2192 running; container start happens in reconciliation.",
+    "Interrupted builds restart from the immutable snapshot with a fresh build_token (old context removed); the third interruption fails the job for manual retry.",
+    "Containers are created under the deterministic name job-<execution-id-hex>, which reconciliation uses when no saved container ID exists.",
+    "tick() closes stale connections, reaps finished builders, reconciles active executions, claims oldest-first per free GPU, then sweeps datasets on its interval.",
+    "Poll 20 s, sweep 60 s (even idle), GPUs default \"0\", build timeout 1800 s, work root data/worker.",
+    "Cancellation stamps a timestamp under lock; the queued job is finished immediately, active executions are reconciled/stopped outside the transaction.",
+    "Restarts recover, never auto-retry; a live builder keeps its inherited lock and its durable result is consumed later.",
+    "Status resolution: cancellation wins, then success, then failure; a successful startup check maps to checked instead of finished.",
+    "finish_execution requires the operation lock and confirmation that training stopped, then finishes job + attempt under row locks.",
+    "Expiry is re-armed to completion + 24 h, anchored on Docker's FinishedAt so monitoring delays don't shorten retention.",
+    "A pass is exit 0 or ~30 s still running; outputs are discarded, logs saved, report persisted before cleanup, job becomes checked.",
+    "Collection covers /output files plus changed regular files under /app via docker diff, stored under project-files/; startup-check outputs are discarded.",
+    "The expected output path is recomputed from job/execution IDs; mismatches yield None and expose nothing.",
+    "The API supports index/UUID via requested_gpu; the frontend currently always submits GPU 0."
+  ];
+
+  var LETTERS = ["A", "B", "C", "D"];
+  var questions = document.querySelectorAll("ol.questions > li");
+  if (questions.length !== KEY.length) return; // structure guard
+
+  var picked = new Array(KEY.length).fill(-1);
+  var graded = false;
+
+  var progressEl = document.getElementById("quiz-progress");
+  var scoreEl = document.getElementById("quiz-score");
+  var gradeBtn = document.getElementById("grade-btn");
+  var resetBtn = document.getElementById("reset-btn");
+
+  function updateBar() {
+    var answered = picked.filter(function (p) { return p >= 0; }).length;
+    progressEl.textContent = answered + " / " + KEY.length + " answered";
+    if (graded) {
+      var score = 0;
+      picked.forEach(function (p, i) { if (LETTERS[p] === KEY[i]) score++; });
+      scoreEl.textContent = "Score: " + score + " / " + KEY.length +
+        (score >= 40 ? " \u2014 passed (target 40)" : " \u2014 target 40");
+    } else {
+      scoreEl.textContent = "";
+    }
+    gradeBtn.disabled = graded || answered < KEY.length;
+    gradeBtn.textContent = graded ? "Graded" : "Grade quiz";
+  }
+
+  questions.forEach(function (li, qi) {
+    var choices = li.querySelectorAll(".choices > li");
+    choices.forEach(function (choice) {
+      var box = document.createElement("span");
+      box.className = "tickbox";
+      box.setAttribute("aria-hidden", "true");
+      choice.insertBefore(box, choice.firstChild);
+    });
+    var why = document.createElement("p");
+    why.className = "explanation";
+    li.appendChild(why);
+
+    choices.forEach(function (choice, ci) {
+      choice.addEventListener("click", function () {
+        if (graded) return;
+        picked[qi] = ci;
+        choices.forEach(function (c, j) {
+          c.classList.toggle("picked", j === ci);
+          c.classList.remove("correct", "wrong", "dim");
+        });
+        updateBar();
+      });
+    });
+
+    li._choices = choices;
+    li._why = why;
+  });
+
+  gradeBtn.addEventListener("click", function () {
+    graded = true;
+    questions.forEach(function (li, qi) {
+      var answer = LETTERS.indexOf(KEY[qi]);
+      li._choices.forEach(function (c, j) {
+        c.classList.remove("picked");
+        if (j === answer) c.classList.add("correct");
+        else if (j === picked[qi]) c.classList.add("wrong");
+        else c.classList.add("dim");
+      });
+      li._why.textContent =
+        (picked[qi] === answer ? "Correct. " : "Answer: " + KEY[qi] + ". ") +
+        WHY[qi];
+      li.classList.add("graded");
+    });
+    updateBar();
+    resetBtn.hidden = false;
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  });
+
+  resetBtn.addEventListener("click", function () {
+    graded = false;
+    picked.fill(-1);
+    questions.forEach(function (li) {
+      li._choices.forEach(function (c) {
+        c.classList.remove("picked", "correct", "wrong", "dim");
+      });
+      li._why.textContent = "";
+      li.classList.remove("graded");
+    });
+    resetBtn.hidden = true;
+    updateBar();
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  });
+
+  updateBar();
+})();
+</script>
+</body>
+</html>
