@@ -1,12 +1,8 @@
 # Progress
 
-- Moved `DockerExecutor` from `src/training_server/executor.py` to `backend/docker_executor.py`; deleted the deprecated CLI (`src/training_server`), removed the `train-submit`/`gpu-runner` entry points from pyproject, and repointed services/tests/docs to the new module.
-
-- Moved all backend tests to the canonical root-level `tests/` package (`backend/tests.py` renamed to `tests/test_projects.py`); `manage.py test tests` now runs the full suite including the executor tests, replacing the separate `unittest discover` command.
-- Split the API `projects` router into four routers mirroring the service modules: `projects` (list/ready, ZIP & Git import, file browsing, datasets), `training` (job list, create/get/confirm, Dockerfile download), `executions` (execution list), and `outputs` (output runs, output download); shared schemas moved to `backend/api/schemas.py`, all URLs unchanged.
-- Consolidated backend services into four page aligned modules: projects, training, executions, and outputs.
-- Updated API, management command, build subprocess, and test imports for the service refactor.
-- Added project imports and browsing, dataset uploads, and immutable snapshot export.
-- Added training request preparation, Dockerfile generation, startup checks, and environment validation.
-- Added a persistent worker with image builds, GPU reservations, execution recovery, and dataset retention cleanup.
-- Added Projects, Training Jobs, Executions, and Outputs pages with file browsing and downloads.
+- Refactored `training_worker` `handle` into extracted helpers (`_worker_lock`, `_build_worker`, `_stop_event`, `_sweep`) per YAGNI for cleaner monitoring integration.
+- Added `examples/longrun-training/` — 120-epoch CUDA MLP with rich per-epoch metrics on all channels, for testing the monitoring pipeline live.
+- **M1 — Metric pipeline (backend)**: `MetricPoint` model + migration, `ContainerExecution.log_tail`/`metrics_state`, ingestion service (file tail + stdout JSON parse), `DockerExecutor.logs_since`, worker reconcile monitoring hooks, `/metrics` + `/logs` API endpoints, extended job detail with progress/ETA, project_id on executions list, uv-training example update, 19 tests.
+- **M2 — Live run dashboard (frontend)**: `TrainingRunPage` with Live/Completed views, hand-rolled SVG `LineChart` (no chart library), polling (5s active / 15s slow / stop on terminal), shared hover crosshair, streaming log console, stat cards for completed runs, clickable Training Jobs / Executions rows, 30 frontend tests.
+- Added `docs/MONITORING.md` — full monitoring & observability plan (M1+M2 implemented, M3/M4 scoped).
+- Added `docs/tutorial/checkpoint-quiz.html` + `checkpoint-quiz-schema.html` — interactive 50-question MCQ checkpoint quiz.
