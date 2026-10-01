@@ -51,6 +51,15 @@ export function getTrainingJob(projectId, jobId, signal) {
   return request(`/${encodeURIComponent(projectId)}/training-jobs/${encodeURIComponent(jobId)}`, { signal });
 }
 
+export function getTrainingMetrics(projectId, jobId, executionId, signal) {
+  const query = executionId ? `?${new URLSearchParams({ execution_id: executionId })}` : '';
+  return request(`/${encodeURIComponent(projectId)}/training-jobs/${encodeURIComponent(jobId)}/metrics${query}`, { signal });
+}
+
+export function getTrainingLogs(projectId, jobId, tail = 200, signal) {
+  return request(`/${encodeURIComponent(projectId)}/training-jobs/${encodeURIComponent(jobId)}/logs?${new URLSearchParams({ tail })}`, { signal });
+}
+
 export function listProjectFiles(projectId, path = '', signal) {
   const query = path ? `?${new URLSearchParams({ path })}` : '';
   return request(`/${encodeURIComponent(projectId)}/files${query}`, { signal });

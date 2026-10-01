@@ -4,13 +4,16 @@ import ProjectsPage from './ProjectsPage.jsx';
 import TrainingJobsPage from './TrainingJobsPage.jsx';
 import ExecutionsPage from './ExecutionsPage.jsx';
 import OutputsPage from './OutputsPage.jsx';
+import TrainingRunPage from './TrainingRunPage.jsx';
 
 function App() {
-  const [page, setPage] = useState('projects');
-  if (page === 'training-jobs') return <TrainingJobsPage onNavigate={setPage} />;
-  if (page === 'executions') return <ExecutionsPage onNavigate={setPage} />;
-  if (page === 'outputs') return <OutputsPage onNavigate={setPage} />;
-  return <ProjectsPage onNavigate={setPage} />;
+  const [route, setRoute] = useState({ page: 'projects' });
+  const onNavigate = (page, params) => setRoute({ page, params });
+  if (route.page === 'training-jobs') return <TrainingJobsPage onNavigate={onNavigate} />;
+  if (route.page === 'executions') return <ExecutionsPage onNavigate={onNavigate} />;
+  if (route.page === 'outputs') return <OutputsPage onNavigate={onNavigate} />;
+  if (route.page === 'training-run') return <TrainingRunPage projectId={route.params?.projectId} jobId={route.params?.jobId} onNavigate={onNavigate} />;
+  return <ProjectsPage onNavigate={onNavigate} />;
 }
 
 createRoot(document.getElementById('root')).render(<App />);

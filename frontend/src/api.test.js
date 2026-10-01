@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test, afterEach } from 'node:test';
-import { listExecutions, listOutputRuns, listProjectFiles, listReadyProjects, listTrainingJobs, outputDownloadUrl, readProjectFile, submitTraining, uploadProject } from './api.js';
+import { getTrainingJob, getTrainingLogs, getTrainingMetrics, listExecutions, listOutputRuns, listProjectFiles, listReadyProjects, listTrainingJobs, outputDownloadUrl, readProjectFile, submitTraining, uploadProject } from './api.js';
 
 const originalFetch = globalThis.fetch;
 afterEach(() => { globalThis.fetch = originalFetch; });
@@ -156,4 +156,31 @@ test('checks startup with mapped data and no arguments, then submits the checked
     return Response.json({ id: 'check-id', startup_check: false, status: 'queued' });
   };
   assert.equal((await confirmTraining('project-id', 'check-id')).startup_check, false);
+});
+
+test('fetches run metrics and logs for the run dashboard', async () => {
+  globalThis.fetch = async (url, options) => {
+    assert.equal(url, '/api/projects/project-id/training-jobs/job-id/metrics?execution_id=exec-9');
+    assert.equal(options.signal, controller.signal);
+    return Response.json([{ name: 'loss', points: [{ step: 1, epoch: 1, value: 0.5, logged_at: '2026-01-01T00:00:00Z' }] }]);
+  };
+  const controller = new AbortController();
+  const series = await getTrainingMetrics('project-id', 'job-id', 'exec-9', controller.signal);
+  assert.equal(series[0].name, 'loss');
+  globalThis.fetch = async (url) => {
+    assert.equal(url, '/api/projects/project-id/training-jobs/job-id/metrics');
+    return Response.json([]);
+  };
+  assert.deepEqual(await getTrainingMetrics('project-id', 'job-id'), []);
+  globalThis.fetch = async (url, options) => {
+    assert.equal(url, '/api/projects/project-id/training-jobs/job-id/logs?tail=200');
+    assert.equal(options.signal, controller.signal);
+    return Response.json({ lines: ['epoch 1 done'] });
+  };
+  assert.deepEqual((await getTrainingLogs('project-id', 'job-id', 200, controller.signal)).lines, ['epoch 1 done']);
+  globalThis.fetch = async (url) => {
+    assert.equal(url, '/api/projects/project-id/training-jobs/job-id/logs?tail=50');
+    return Response.json({ lines: [] });
+  };
+  await getTrainingLogs('project-id', 'job-id', 50);
 });

@@ -108,8 +108,8 @@ export default function ExecutionsPage({ onNavigate }) {
                     : error ? <tr><td colSpan={9}><span role="alert">{error}</span> <button type="button" onClick={() => setAttempt((value) => value + 1)}>Retry</button></td></tr>
                       : visible.length === 0 ? <tr><td colSpan={9} role="status">No matching executions.</td></tr>
                         : visible.map((execution) => (
-                          <tr key={execution.id}>
-                            <td><input type="checkbox" aria-label={`Select execution ${execution.id}`} checked={selected.has(execution.id)} onChange={(event) => toggleSelection([execution.id], event.target.checked)} /></td>
+                          <tr key={execution.id} className="project-row" onClick={() => onNavigate('training-run', { projectId: execution.project_id, jobId: execution.training_job_id })}>
+                            <td onClick={(event) => event.stopPropagation()}><input type="checkbox" aria-label={`Select execution ${execution.id}`} checked={selected.has(execution.id)} onChange={(event) => toggleSelection([execution.id], event.target.checked)} /></td>
                             <td className="name" title={execution.id}>{execution.id.slice(0, 8)}</td>
                             <td title={execution.project_name}>{execution.project_name}</td>
                             <td className="repo" title={execution.entrypoint}>{execution.entrypoint}</td>

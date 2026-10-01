@@ -109,8 +109,8 @@ export default function TrainingJobsPage({ onNavigate }) {
                     : error ? <tr><td colSpan={8}><span role="alert">{error}</span> <button type="button" onClick={() => setAttempt((value) => value + 1)}>Retry</button></td></tr>
                       : visible.length === 0 ? <tr><td colSpan={8} role="status">{query.trim() ? 'No matching training jobs.' : 'No training jobs yet.'}</td></tr>
                         : visible.map((job) => (
-                          <tr key={job.id} className="project-row">
-                            <td><input type="checkbox" aria-label={`Select ${job.entrypoint}`} checked={selected.has(job.id)} onChange={(event) => toggleSelection([job.id], event.target.checked)} /></td>
+                          <tr key={job.id} className="project-row" onClick={() => onNavigate('training-run', { projectId: job.project_id, jobId: job.id })}>
+                            <td onClick={(event) => event.stopPropagation()}><input type="checkbox" aria-label={`Select ${job.entrypoint}`} checked={selected.has(job.id)} onChange={(event) => toggleSelection([job.id], event.target.checked)} /></td>
                             <td className="name" title={job.project_name}>{job.project_name}</td>
                             <td className="repo" title={job.entrypoint}>{job.entrypoint}</td>
                             <td title={job.error}>{job.startup_check ? 'Check: ' : ''}{STATUS_LABELS[job.status] || job.status}</td>
@@ -118,6 +118,7 @@ export default function TrainingJobsPage({ onNavigate }) {
                             <td title={job.dataset?.name}>{job.dataset?.name || '-'}</td>
                             <td title={job.created_at}>{importedAt(job.created_at)}</td>
                             <td>{job.startup_check && job.status === 'checked' ? <button type="button" onClick={async (event) => {
+                              event.stopPropagation();
                               const button = event.currentTarget;
                               button.disabled = true;
                               try { await confirmTraining(job.project_id, job.id); setAttempt((value) => value + 1); }
