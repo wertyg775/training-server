@@ -10,8 +10,8 @@ from django.utils import timezone
 
 from backend.docker_executor import ContainerNotFound, DockerExecutor
 from backend.models import Dataset, Project, TrainingJob
+from backend.services.datasets import dataset_path
 from backend.services.executions import reconcile_execution, reserve_job
-from backend.services.projects import dataset_path
 from backend.services.training import confirm_training, submit_training
 
 

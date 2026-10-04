@@ -256,6 +256,20 @@ Charts are hand-rolled SVG with a shared hover crosshair, latest-value badges,
 and min/max markers — no chart library. The full monitoring plan is in
 `docs/MONITORING.md`.
 
+### Resource overview
+
+The worker records a heartbeat on every tick and samples GPU
+utilization/memory (`nvidia-smi`) for each running execution; samples are
+capped at 720 per execution. The **Monitoring** page shows worker status
+(online/offline from heartbeat freshness), one GPU card per configured GPU
+with its current job, utilization and memory plus live sample charts, and the
+queued jobs with their queue position and wait time. The Jobs and Executions
+lists auto-refresh every 10s.
+
+- `GET /api/monitoring/overview` returns the worker heartbeat (last seen,
+  stale), the GPU states (busy/free, current job, latest utilization/memory,
+  recent samples) and the queue (position, project, entrypoint, wait time).
+
 ### Training datasets and retention
 
 Select a Python file and upload an optional dataset separately. For a single file,

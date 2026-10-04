@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { listExecutions } from './api.js';
+import { LIST_POLL_MS, startPolling } from './polling.js';
 import '../styles.css';
 
 function timeAgo(value) {
@@ -38,11 +39,25 @@ export default function ExecutionsPage({ onNavigate }) {
     const controller = new AbortController();
     setLoading(true);
     setError('');
-    listExecutions(controller.signal)
-      .then((data) => { if (!controller.signal.aborted) setExecutions(data); })
-      .catch((failure) => { if (!controller.signal.aborted) setError(failure.message); })
-      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
-    return () => controller.abort();
+    const handle = startPolling(async (signal) => {
+      try {
+        const data = await listExecutions(signal);
+        if (signal.aborted) return null;
+        setExecutions(data);
+        setError('');
+        setLoading(false);
+        return LIST_POLL_MS;
+      } catch (failure) {
+        if (signal.aborted) return null;
+        setLoading(false);
+        setError(failure.message);
+        return null;
+      }
+    }, controller.signal);
+    return () => {
+      handle.stop();
+      controller.abort();
+    };
   }, [attempt]);
 
   const term = query.trim().toLowerCase();
@@ -77,6 +92,7 @@ export default function ExecutionsPage({ onNavigate }) {
             <a className="nav-item" href="#" onClick={(event) => { event.preventDefault(); onNavigate('training-jobs'); }}><span className="nav-icon" aria-hidden="true">◉</span>Training Jobs</a>
             <a className="nav-item active" href="#" aria-current="page"><span className="nav-icon" aria-hidden="true">▶</span>Executions</a>
             <a className="nav-item" href="#" onClick={(event) => { event.preventDefault(); onNavigate('outputs'); }}><span className="nav-icon" aria-hidden="true">▤</span>Outputs</a>
+            <a className="nav-item" href="#" onClick={(event) => { event.preventDefault(); onNavigate('monitoring'); }}><span className="nav-icon" aria-hidden="true">◔</span>Monitoring</a>
             <a className="nav-item" href="#"><span className="nav-icon" aria-hidden="true">⚙</span>Settings</a>
           </nav>
         </aside>

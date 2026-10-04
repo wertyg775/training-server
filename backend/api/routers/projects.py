@@ -8,6 +8,7 @@ from pydantic import Field
 
 from backend.api.schemas import DatasetResponse, ErrorResponse
 from backend.models import Project
+from backend.services.datasets import upload_dataset
 from backend.services.projects import (
     ImportFailure,
     ProjectNotReady,
@@ -16,7 +17,6 @@ from backend.services.projects import (
     list_projects,
     list_ready_projects,
     read_project_file,
-    upload_dataset,
 )
 
 router = Router(tags=["projects"])

@@ -20,12 +20,13 @@ from packaging.utils import InvalidName, canonicalize_name
 from packaging.version import InvalidVersion, Version
 
 from backend.models import Dataset, TrainingJob
+from backend.services.datasets import dataset_path, hold_dataset
 from backend.services.projects import (
-    dataset_path,
     export_snapshot,
     list_project_files,
     read_project_file,
 )
+from backend.services.states import bounded
 
 
 def list_training_jobs():
@@ -35,6 +36,56 @@ def list_training_jobs():
         .annotate(project_name=F("project__name"))
         .order_by("-created_at", "-id")
     )
+
+
+def _validate_entrypoint(project_id, entrypoint):
+    """Require the entrypoint to be a Python file in the project snapshot."""
+    path = PurePosixPath(entrypoint)
+    directory = list_project_files(project_id, str(path.parent))
+    if not any(
+        entry["name"] == path.name and entry["type"] == "file"
+        for entry in directory["entries"]
+    ):
+        raise ValueError("Select a Python file in the project snapshot.")
+    return path.as_posix()
+
+
+def _validate_dataset_assignment(project_id, dataset_id):
+    """Lock and return the dataset, requiring it to be available and unassigned."""
+    dataset = (
+        Dataset.objects.select_for_update()
+        .filter(pk=dataset_id, project_id=project_id)
+        .first()
+    )
+    if (
+        dataset is None
+        or dataset.deleted_at
+        or (dataset.expires_at and dataset.expires_at <= timezone.now())
+        or TrainingJob.objects.filter(dataset=dataset).exists()
+        or not dataset_path(dataset).is_dir()
+    ):
+        raise ValueError(
+            "Dataset is unavailable or already assigned to a job. Upload it again."
+        )
+    return dataset
+
+
+def _validate_dataset_target(dataset_target, entrypoint, dataset_id):
+    """Require a relative, safe dataset location that does not hide the entrypoint."""
+    target = PurePosixPath(dataset_target)
+    if (
+        not dataset_id
+        or target.is_absolute()
+        or ".." in target.parts
+        or not target.parts
+        or any(c in dataset_target for c in "\\\0,\n\r")
+        or target.parts[0] in {".git", ".venv"}
+    ):
+        raise ValueError("Dataset location must be a relative path within the project.")
+    path = PurePosixPath(entrypoint)
+    if path == target or target in path.parents:
+        raise ValueError("Dataset location must not hide the selected Python file.")
+    return target.as_posix()
 
 
 @transaction.atomic
@@ -57,52 +108,19 @@ def submit_training(
     )
     # Validate paths before looking up the snapshot or creating any records.
     job.clean()
-    path = PurePosixPath(entrypoint)
-    directory = list_project_files(project_id, str(path.parent))
-    if not any(
-        entry["name"] == path.name and entry["type"] == "file"
-        for entry in directory["entries"]
-    ):
-        raise ValueError("Select a Python file in the project snapshot.")
-    job.entrypoint = path.as_posix()
+    job.entrypoint = _validate_entrypoint(project_id, entrypoint)
     job.dockerfile, job.dockerfile_source = prepare_dockerfile(
         project_id, job.entrypoint, job.arguments
     )
     if dataset_id:
-        dataset = (
-            Dataset.objects.select_for_update()
-            .filter(pk=dataset_id, project_id=project_id)
-            .first()
-        )
-        if (
-            dataset is None
-            or dataset.deleted_at
-            or (dataset.expires_at and dataset.expires_at <= timezone.now())
-            or TrainingJob.objects.filter(dataset=dataset).exists()
-            or not dataset_path(dataset).is_dir()
-        ):
-            raise ValueError(
-                "Dataset is unavailable or already assigned to a job. Upload it again."
-            )
+        dataset = _validate_dataset_assignment(project_id, dataset_id)
         job.dataset = dataset
         dataset.expires_at = None
         dataset.save(update_fields=["expires_at"])
     if dataset_target:
-        target = PurePosixPath(dataset_target)
-        if (
-            not dataset_id
-            or target.is_absolute()
-            or ".." in target.parts
-            or not target.parts
-            or any(c in dataset_target for c in "\\\0,\n\r")
-            or target.parts[0] in {".git", ".venv"}
-        ):
-            raise ValueError(
-                "Dataset location must be a relative path within the project."
-            )
-        if path == target or target in path.parents:
-            raise ValueError("Dataset location must not hide the selected Python file.")
-        job.dataset_target = target.as_posix()
+        job.dataset_target = _validate_dataset_target(
+            dataset_target, job.entrypoint, dataset_id
+        )
     job.full_clean()
     job.save()
     return job
@@ -110,8 +128,6 @@ def submit_training(
 
 @transaction.atomic
 def confirm_training(project_id, job_id):
-    from backend.services.executions import hold_dataset
-
     job = TrainingJob.objects.select_for_update().get(pk=job_id, project_id=project_id)
     if not job.startup_check or job.status != "checked":
         raise ValueError("Wait for a successful startup check before submitting.")
@@ -273,6 +289,53 @@ def prepare_dockerfile(project_id, entrypoint, arguments):
 # Environment validation
 
 
+def _runtime_checks_script(entrypoint, imports, check_cuda):
+    """Build the python -c script exercising syntax, imports and optional CUDA."""
+    checks = (
+        "import importlib, pathlib, sys; "
+        f"p=pathlib.Path({json.dumps('/app/' + entrypoint)}); "
+        "compile(p.read_bytes(), str(p), 'exec'); "
+        f"[importlib.import_module(m) for m in {list(imports)!r}]; "
+        "print('Python', sys.version); print('Script syntax and requested imports passed')"
+    )
+    if check_cuda:
+        checks += (
+            "; import torch; assert torch.cuda.is_available(), 'CUDA unavailable'; "
+            "x=torch.ones(1, device='cuda'); assert x.sum().item()==1; "
+            "print('CUDA tensor operation passed')"
+        )
+    return checks
+
+
+def _runtime_command(job, check_cuda, container):
+    """Build the hardened docker run flag list for the validation container."""
+    command = [
+        "docker",
+        "run",
+        "--rm",
+        "--name",
+        container,
+        "--network",
+        "none",
+        "--read-only",
+        "--tmpfs",
+        "/tmp:rw,nosuid,size=256m",
+        "--tmpfs",
+        "/output:rw,nosuid,size=256m,mode=1777",
+        "--cap-drop",
+        "ALL",
+        "--security-opt",
+        "no-new-privileges",
+        "--user",
+        f"{os.getuid()}:{os.getgid()}",
+        "--env",
+        "PYTHONDONTWRITEBYTECODE=1",
+    ]
+    if check_cuda:
+        command += ["--gpus", "device=" + job.requested_gpu]
+    return command
+
+
 def validate_environment(
     job,
     *,
@@ -324,7 +387,7 @@ def validate_environment(
         except subprocess.TimeoutExpired as exc:
             raise ValueError(f"{step} timed out after {limit} seconds.") from exc
         if result.returncode:
-            detail = (result.stderr or result.stdout or "No diagnostic output.")[-8000:]
+            detail = bounded(result.stderr or result.stdout or "No diagnostic output.")
             raise ValueError(f"{step} failed:\n{detail}")
         report["steps"].append(step)
         return result.stdout
@@ -358,52 +421,19 @@ def validate_environment(
                 image_id = None
                 raise ValueError("Docker did not return a valid image ID.")
             report["image_id"] = image_id
-            checks = (
-                "import importlib, pathlib, sys; "
-                f"p=pathlib.Path({json.dumps('/app/' + job.entrypoint)}); "
-                "compile(p.read_bytes(), str(p), 'exec'); "
-                f"[importlib.import_module(m) for m in {list(imports)!r}]; "
-                "print('Python', sys.version); print('Script syntax and requested imports passed')"
-            )
-            if check_cuda:
-                checks += (
-                    "; import torch; assert torch.cuda.is_available(), 'CUDA unavailable'; "
-                    "x=torch.ones(1, device='cuda'); assert x.sum().item()==1; "
-                    "print('CUDA tensor operation passed')"
+            checks = _runtime_checks_script(job.entrypoint, imports, check_cuda)
+            command = _runtime_command(job, check_cuda, container)
+            report["runtime_output"] = bounded(
+                execute(
+                    "Runtime checks",
+                    [*command, "--entrypoint", "python", image_id, "-c", checks],
+                    min(timeout, 120),
                 )
-            command = [
-                "docker",
-                "run",
-                "--rm",
-                "--name",
-                container,
-                "--network",
-                "none",
-                "--read-only",
-                "--tmpfs",
-                "/tmp:rw,nosuid,size=256m",
-                "--tmpfs",
-                "/output:rw,nosuid,size=256m,mode=1777",
-                "--cap-drop",
-                "ALL",
-                "--security-opt",
-                "no-new-privileges",
-                "--user",
-                f"{os.getuid()}:{os.getgid()}",
-                "--env",
-                "PYTHONDONTWRITEBYTECODE=1",
-            ]
-            if check_cuda:
-                command += ["--gpus", "device=" + job.requested_gpu]
-            report["runtime_output"] = execute(
-                "Runtime checks",
-                [*command, "--entrypoint", "python", image_id, "-c", checks],
-                min(timeout, 120),
-            )[-8000:]
+            )
             if run_entrypoint:
-                report["entrypoint_output"] = execute(
-                    "Default command", [*command, image_id], min(timeout, 120)
-                )[-8000:]
+                report["entrypoint_output"] = bounded(
+                    execute("Default command", [*command, image_id], min(timeout, 120))
+                )
             report["status"] = "passed"
     except (OSError, ValueError, tarfile.TarError, subprocess.SubprocessError) as exc:
         report["status"] = "failed"

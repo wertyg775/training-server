@@ -6,6 +6,14 @@ build/
 dist/
 .jobs/
 
+# Personal files
+quiz/
+AGENTS.md
+PROGRESS.md
+TEAMWORK.md
+docs/MONITORING-REFERENCE.md
+docs/lifecycle-refactor-B.md
+
 # Local Django runtime and tooling
 *.sqlite3
 *.sqlite3-journal

@@ -1,5 +1,5 @@
 # Explicit baseline; verify CUDA compatibility against the host driver before use.
-ARG BASE_IMAGE=pytorch/pytorch:2.6.0-cuda12.4-cudnn9-runtime
+ARG BASE_IMAGE=pytorch/pytorch:2.7.1-cuda12.8-cudnn9-runtime
 FROM ${BASE_IMAGE}
 WORKDIR /app
 COPY train.py /app/train.py

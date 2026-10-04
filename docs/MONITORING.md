@@ -1,9 +1,9 @@
 # Training Monitoring & Observability
 
 Milestone-style plan for monitoring training runs. This document is the agreed
-scope; implementation happens milestone by milestone. **Milestone 1 (metric
-pipeline) and Milestone 2 (live run dashboard) are implemented**; later
-milestones are not built yet.
+scope; implementation happens milestone by milestone. **Milestones 1 (metric
+pipeline), 2 (live run dashboard) and 3 (resource overview) are implemented**;
+later milestones are not built yet.
 
 ## Goals
 
@@ -183,18 +183,23 @@ re-ingestion never duplicates points.
 epoch; watch the run page update per epoch without refresh; after completion,
 metrics and logs are still viewable.
 
-### Milestone 3 — Resources and worker overview
+### Milestone 3 — Resource overview (single GPU) — implemented
 
-1. GPU utilization/memory sampling per active execution (`nvidia-smi` /
+Scope note: the server currently assumes exactly one GPU, so this milestone is
+a single-GPU resource overview — no multi-GPU allocation map. If multi-GPU
+support lands later, the overview generalizes to a card per GPU.
+
+1. GPU utilization/memory sampling for the active execution (`nvidia-smi` /
    `docker stats` during worker tick), capped time series, same chart grid.
-2. Worker heartbeat record + `GET /api/monitoring/overview`: queue depth, GPU
-   allocation map (free/busy/which job), last-seen worker.
-3. Monitoring page: GPU cards + queue panel; auto-refresh lists on Jobs and
-   Executions pages.
+2. Worker heartbeat record + `GET /api/monitoring/overview`: single-GPU state —
+   utilization/memory, free/busy, which job is using it, queue depth, last-seen
+   worker.
+3. Monitoring page: one GPU card (utilization, memory, current job) + queue
+   panel; auto-refresh lists on Jobs and Executions pages.
 4. Tests for sampling parsing, overview endpoint, heartbeat staleness.
 
-**Acceptance**: the overview page shows which GPU runs which job and its
-utilization; a queued job's depth position is visible.
+**Acceptance**: the overview page shows the GPU's utilization and which job is
+using it; a queued job's depth position is visible.
 
 ### Milestone 4 — Timeline, comparison, alerts
 

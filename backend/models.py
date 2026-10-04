@@ -238,3 +238,42 @@ class MetricPoint(models.Model):
                 name="unique_metric_point",
             ),
         ]
+
+
+class ResourceSample(models.Model):
+    """One GPU utilization/memory reading taken while an execution ran.
+
+    Sampled by the worker during each tick; the series is capped per
+    execution so a long run cannot grow the table without bound.
+    """
+
+    execution = models.ForeignKey(
+        ContainerExecution, on_delete=models.CASCADE, related_name="resource_samples"
+    )
+    utilization = models.FloatField(help_text="GPU utilization, percent 0-100.")
+    memory_used_mib = models.FloatField()
+    memory_total_mib = models.FloatField()
+    sampled_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        ordering = ["sampled_at", "id"]
+
+
+class WorkerHeartbeat(models.Model):
+    """Singleton record of the training worker's latest tick.
+
+    The overview treats a heartbeat older than the staleness threshold as an
+    offline worker; no heartbeat has been recorded yet is reported as such.
+    """
+
+    HEARTBEAT_ID = 1
+
+    id = models.PositiveSmallIntegerField(
+        primary_key=True, default=HEARTBEAT_ID, editable=False
+    )
+    last_seen = models.DateTimeField(default=timezone.now)
+    gpus = models.JSONField(
+        default=list,
+        blank=True,
+        help_text="GPU identifiers (resolved UUIDs) managed by the worker.",
+    )

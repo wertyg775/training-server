@@ -6,6 +6,9 @@ export const TERMINAL_STATUSES = new Set(['finished', 'failed', 'cancelled']);
 
 export const FAST_POLL_MS = 5000;
 export const SLOW_POLL_MS = 15000;
+// Shared by the Jobs and Executions list pages, which auto-refresh in the
+// background but keep their one-shot retry flow on failure.
+export const LIST_POLL_MS = 10000;
 
 export function pollInterval(status) {
   if (ACTIVE_STATUSES.has(status)) return FAST_POLL_MS;

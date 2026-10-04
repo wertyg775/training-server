@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test, afterEach } from 'node:test';
-import { getTrainingJob, getTrainingLogs, getTrainingMetrics, listExecutions, listOutputRuns, listProjectFiles, listReadyProjects, listTrainingJobs, outputDownloadUrl, readProjectFile, submitTraining, uploadProject } from './api.js';
+import { getMonitoringOverview, getTrainingJob, getTrainingLogs, getTrainingMetrics, listExecutions, listOutputRuns, listProjectFiles, listReadyProjects, listTrainingJobs, outputDownloadUrl, readProjectFile, submitTraining, uploadProject } from './api.js';
 
 const originalFetch = globalThis.fetch;
 afterEach(() => { globalThis.fetch = originalFetch; });
@@ -156,6 +156,17 @@ test('checks startup with mapped data and no arguments, then submits the checked
     return Response.json({ id: 'check-id', startup_check: false, status: 'queued' });
   };
   assert.equal((await confirmTraining('project-id', 'check-id')).startup_check, false);
+});
+
+test('fetches the monitoring overview from its own base path', async () => {
+  const controller = new AbortController();
+  globalThis.fetch = async (url, options) => {
+    assert.equal(url, '/api/monitoring/overview');
+    assert.equal(options.signal, controller.signal);
+    return Response.json({ queue_depth: 0, gpus: [], queue: [], worker: { stale: true } });
+  };
+  const overview = await getMonitoringOverview(controller.signal);
+  assert.equal(overview.queue_depth, 0);
 });
 
 test('fetches run metrics and logs for the run dashboard', async () => {

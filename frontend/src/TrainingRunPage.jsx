@@ -97,18 +97,16 @@ function CompletedHeader({ job, execution, progress }) {
   );
 }
 
-// Completed view: one stat card per series with final/best values.
+// Completed view: one compact stat card per series (name + final value),
+// all six stacked horizontally in a single row.
 function SummaryCards({ series }) {
   const summaries = seriesSummary(series);
   return (
-    <section className="run-grid" aria-label="Final metrics">
+    <section className="run-summary" aria-label="Final metrics">
       {summaries.map((entry) => (
         <div key={entry.name} className="card run-stat">
           <h3 className="run-stat-name">{entry.name}</h3>
           <div className="run-stat-final">{formatValue(entry.final)}</div>
-          <div className="run-stat-meta">final · step {entry.finalStep}</div>
-          <div className="run-stat-meta">best {formatValue(entry.best)} at step {entry.bestStep}</div>
-          <div className="run-stat-meta">{entry.count} points logged</div>
         </div>
       ))}
     </section>
@@ -145,7 +143,6 @@ export default function TrainingRunPage({ projectId, jobId, onNavigate }) {
   const [logs, setLogs] = useState([]);
   const [error, setError] = useState('');
   const [attempt, setAttempt] = useState(0);
-  const [hoverStep, setHoverStep] = useState(null);
 
   useEffect(() => {
     if (!projectId || !jobId) return undefined;
@@ -189,6 +186,7 @@ export default function TrainingRunPage({ projectId, jobId, onNavigate }) {
             <a className="nav-item active" href="#" onClick={(event) => { event.preventDefault(); onNavigate('training-jobs'); }} aria-current="page"><span className="nav-icon" aria-hidden="true">◉</span>Training Jobs</a>
             <a className="nav-item" href="#" onClick={(event) => { event.preventDefault(); onNavigate('executions'); }}><span className="nav-icon" aria-hidden="true">▶</span>Executions</a>
             <a className="nav-item" href="#" onClick={(event) => { event.preventDefault(); onNavigate('outputs'); }}><span className="nav-icon" aria-hidden="true">▤</span>Outputs</a>
+            <a className="nav-item" href="#" onClick={(event) => { event.preventDefault(); onNavigate('monitoring'); }}><span className="nav-icon" aria-hidden="true">◔</span>Monitoring</a>
             <a className="nav-item" href="#"><span className="nav-icon" aria-hidden="true">⚙</span>Settings</a>
           </nav>
         </aside>
@@ -220,12 +218,10 @@ export default function TrainingRunPage({ projectId, jobId, onNavigate }) {
                   </section>
                 )}
                 {primary && (
-                  <LineChart name={primary} points={series.find((entry) => entry.name === primary).points} large hoverStep={hoverStep} onHoverStep={setHoverStep} />
-                )}
-                {others.length > 0 && (
-                  <section className="run-grid" aria-label="Metric panels">
+                  <section className="run-grid" aria-label="Metric charts">
+                    <LineChart name={primary} points={series.find((entry) => entry.name === primary).points} height={220} />
                     {others.map((entry) => (
-                      <LineChart key={entry.name} name={entry.name} points={entry.points} height={160} hoverStep={hoverStep} onHoverStep={setHoverStep} />
+                      <LineChart key={entry.name} name={entry.name} points={entry.points} height={220} />
                     ))}
                   </section>
                 )}

@@ -149,6 +149,7 @@ export default function OutputsPage({ onNavigate }) {
             <a className="nav-item" href="#" onClick={(event) => { event.preventDefault(); onNavigate('training-jobs'); }}><span className="nav-icon" aria-hidden="true">◉</span>Training Jobs</a>
             <a className="nav-item" href="#" onClick={(event) => { event.preventDefault(); onNavigate('executions'); }}><span className="nav-icon" aria-hidden="true">▶</span>Executions</a>
             <a className="nav-item active" href="#" aria-current="page"><span className="nav-icon" aria-hidden="true">▤</span>Outputs</a>
+            <a className="nav-item" href="#" onClick={(event) => { event.preventDefault(); onNavigate('monitoring'); }}><span className="nav-icon" aria-hidden="true">◔</span>Monitoring</a>
             <a className="nav-item" href="#"><span className="nav-icon" aria-hidden="true">⚙</span>Settings</a>
           </nav>
         </aside>

@@ -1,5 +1,5 @@
-async function request(path, options = {}) {
-  const response = await fetch(`/api/projects${path}`, options);
+async function request(path, options = {}, base = '/api/projects') {
+  const response = await fetch(`${base}${path}`, options);
   const data = await response.json().catch(() => null);
   if (!response.ok) {
     const detail = data?.error || data?.detail;
@@ -19,6 +19,10 @@ export function listTrainingJobs(signal) {
 
 export function listExecutions(signal) {
   return request('/executions', { signal });
+}
+
+export function getMonitoringOverview(signal) {
+  return request('/overview', { signal }, '/api/monitoring');
 }
 
 export function listOutputRuns(signal) {

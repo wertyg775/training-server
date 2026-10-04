@@ -44,6 +44,22 @@ class DockerExecutor:
             raise ValueError("No NVIDIA GPUs are available.")
         return devices
 
+    def gpu_sample(self, gpu: str) -> str:
+        """Return one `utilization, used MiB, total MiB` CSV line for a GPU."""
+        return subprocess.run(
+            [
+                "nvidia-smi",
+                "--query-gpu=utilization.gpu,memory.used,memory.total",
+                "--format=csv,noheader,nounits",
+                "-i",
+                gpu,
+            ],
+            capture_output=True,
+            text=True,
+            check=True,
+            timeout=30,
+        ).stdout.strip()
+
     def _run(self, *args):
         return subprocess.run(
             ["docker", *args], check=True, capture_output=True, text=True, timeout=60
