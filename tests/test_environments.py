@@ -203,6 +203,7 @@ class EnvironmentValidationTests(TestCase):
         with (
             patch("subprocess.run", side_effect=self.fake_docker) as docker,
             patch("backend.services.training.export_snapshot"),
+            self.settings(TRAINING_GPU_VENDOR="nvidia"),
         ):
             report = validate_environment(job, imports=["numpy"], check_cuda=True)
         self.assertEqual(report["status"], "passed")

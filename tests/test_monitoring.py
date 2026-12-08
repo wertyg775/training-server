@@ -8,6 +8,7 @@ from unittest.mock import Mock, patch
 from django.test import TestCase
 from django.utils import timezone
 
+from backend.gpu import parse_nvidia_sample
 from backend.jobs.worker import TrainingWorker
 from backend.models import (
     ContainerExecution,
@@ -18,7 +19,6 @@ from backend.models import (
 )
 from backend.services.resources import (
     HEARTBEAT_STALE_SECONDS,
-    parse_gpu_sample,
     record_heartbeat,
     sample_execution,
 )
@@ -77,8 +77,10 @@ class MonitoringTestCase(TestCase):
 
 class ParseSampleTests(MonitoringTestCase):
     def test_parses_csv_line(self):
-        self.assertEqual(parse_gpu_sample("42, 2048, 24576"), (42.0, 2048.0, 24576.0))
-        self.assertEqual(parse_gpu_sample(" 0 , 0 ,1024\n"), (0.0, 0.0, 1024.0))
+        self.assertEqual(
+            parse_nvidia_sample("42, 2048, 24576"), (42.0, 2048.0, 24576.0)
+        )
+        self.assertEqual(parse_nvidia_sample(" 0 , 0 ,1024\n"), (0.0, 0.0, 1024.0))
 
     def test_rejects_malformed_or_out_of_range(self):
         for raw in [
@@ -94,13 +96,13 @@ class ParseSampleTests(MonitoringTestCase):
             "42, 30000, 24576",  # used above total
             None,
         ]:
-            self.assertIsNone(parse_gpu_sample(raw), raw)
+            self.assertIsNone(parse_nvidia_sample(raw), raw)
 
 
 class SamplingTests(MonitoringTestCase):
     def test_stores_sample_for_running_execution(self):
         execution = self.attempt(self.job())
-        executor = Mock(gpu_sample=Mock(return_value="73, 8192, 24576"))
+        executor = Mock(gpu_sample=Mock(return_value=(73.0, 8192.0, 24576.0)))
         sample = sample_execution(execution, executor)
         executor.gpu_sample.assert_called_once_with(DEVICES["0"])
         self.assertIsNotNone(sample)
@@ -115,7 +117,7 @@ class SamplingTests(MonitoringTestCase):
 
     def test_invalid_sample_is_skipped_without_raising(self):
         execution = self.attempt(self.job())
-        executor = Mock(gpu_sample=Mock(return_value="N/A, N/A, N/A"))
+        executor = Mock(gpu_sample=Mock(return_value=None))
         self.assertIsNone(sample_execution(execution, executor))
         self.assertEqual(ResourceSample.objects.count(), 0)
         executor.gpu_sample = Mock(side_effect=OSError("nvidia-smi gone"))
@@ -123,10 +125,10 @@ class SamplingTests(MonitoringTestCase):
 
     def test_series_is_capped_and_keeps_newest(self):
         execution = self.attempt(self.job())
-        executor = Mock(gpu_sample=Mock(return_value="10, 100, 24000"))
+        executor = Mock(gpu_sample=Mock(return_value=(10.0, 100.0, 24000.0)))
         with patch("backend.services.resources.MAX_SAMPLES_PER_EXECUTION", 3):
             for index in range(5):
-                executor.gpu_sample.return_value = f"{index * 10}, 100, 24000"
+                executor.gpu_sample.return_value = (index * 10.0, 100.0, 24000.0)
                 sample_execution(execution, executor)
         self.assertEqual(ResourceSample.objects.count(), 3)
         self.assertEqual(
@@ -243,7 +245,7 @@ class WorkerTickTests(MonitoringTestCase):
         executor = Mock(
             gpu_devices=lambda: DEVICES,
             inspect=lambda container: RUNNING,
-            gpu_sample=Mock(return_value="55, 4096, 24576"),
+            gpu_sample=Mock(return_value=(55.0, 4096.0, 24576.0)),
         )
         worker = TrainingWorker(["0"], executor=executor)
         worker.tick()

@@ -9,6 +9,7 @@ from django.test import TestCase
 from django.utils import timezone
 
 from backend.docker_executor import ContainerNotFound, DockerExecutor
+from backend.gpu import NvidiaBackend
 from backend.models import Dataset, Project, TrainingJob
 from backend.services.datasets import dataset_path
 from backend.services.executions import reconcile_execution, reserve_job
@@ -146,7 +147,7 @@ class StartupTests(TestCase):
         payload = self.root / "payload"
         payload.mkdir()
         (payload / "uploaded.csv").write_text("data")
-        executor = DockerExecutor()
+        executor = DockerExecutor(NvidiaBackend())
         for filename, target, source in [
             ("uploaded.csv", "data/train.csv", payload / "uploaded.csv"),
             ("", "data/images", payload),

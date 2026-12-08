@@ -8,6 +8,7 @@ from pathlib import Path, PurePosixPath
 from unittest.mock import patch
 
 from backend.docker_executor import LABEL, DockerExecutor
+from backend.gpu import NvidiaBackend
 
 
 class ExecutorTests(unittest.TestCase):
@@ -114,7 +115,7 @@ class ExecutorTests(unittest.TestCase):
     def test_create_preserves_arguments_and_mounts_output(self):
         with tempfile.TemporaryDirectory() as root, patch("subprocess.run") as run:
             run.return_value.stdout = "a" * 64
-            DockerExecutor().create(
+            DockerExecutor(NvidiaBackend()).create(
                 "job-" + "b" * 32,
                 "training:test",
                 Path(root),
@@ -156,7 +157,7 @@ class ExecutorTests(unittest.TestCase):
     def test_dataset_is_mounted_readonly_and_exposed_to_script(self):
         with tempfile.TemporaryDirectory() as root, patch("subprocess.run") as run:
             run.return_value.stdout = "a" * 64
-            DockerExecutor().create(
+            DockerExecutor(NvidiaBackend()).create(
                 "job-" + "b" * 32, "training:test", Path(root), [], dataset=Path(root)
             )
             argv = run.call_args.args[0]
@@ -200,10 +201,10 @@ class ExecutorTests(unittest.TestCase):
         with patch("subprocess.run") as run:
             run.return_value.stdout = "0, GPU-00000000-0000-0000-0000-000000000000\n1, GPU-11111111-1111-1111-1111-111111111111\n"
             self.assertEqual(
-                DockerExecutor().gpu_devices()["1"],
+                DockerExecutor(NvidiaBackend()).gpu_devices()["1"],
                 "GPU-11111111-1111-1111-1111-111111111111",
             )
             self.assertEqual(run.call_args.args[0][0], "nvidia-smi")
             run.return_value.stdout = "unexpected output"
             with self.assertRaises(ValueError):
-                DockerExecutor().gpu_devices()
+                DockerExecutor(NvidiaBackend()).gpu_devices()

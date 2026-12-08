@@ -15,6 +15,7 @@ from django.utils import timezone
 
 from backend.build_image import run_build, write_json
 from backend.docker_executor import LABEL, ContainerNotFound, DockerExecutor
+from backend.gpu import NvidiaBackend
 from backend.jobs.builds import build_directory, poll_build
 from backend.jobs.locking import attempt_directory, file_lock
 from backend.jobs.reconciliation import reconcile_execution
@@ -202,7 +203,7 @@ class WorkerTests(TestCase):
                 "",
                 json.dumps([running]),
             ]
-            reconcile_execution(attempt.pk, DockerExecutor())
+            reconcile_execution(attempt.pk, DockerExecutor(NvidiaBackend()))
         self.assertEqual(
             [call.args[0] for call in run.call_args_list],
             ["inspect", "create", "inspect", "inspect", "start", "inspect", "inspect"],
