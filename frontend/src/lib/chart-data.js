@@ -11,8 +11,10 @@ const Y_HEADROOM = 0.08;
 // ±0.5 band for flat series so min/max markers do not collapse.
 export function paddedDomain(points) {
   if (!points.length) return { low: 0, high: 1 };
+
   const { min, max } = seriesExtents(points);
   if (min === max) return { low: min - 0.5, high: max + 0.5 };
+
   const pad = (max - min) * Y_HEADROOM;
   return { low: min - pad, high: max + pad };
 }
@@ -22,21 +24,32 @@ export function paddedDomain(points) {
 export function numericTicks(min, max, count = 5) {
   if (!Number.isFinite(min) || !Number.isFinite(max)) return [];
   if (min === max) return [min];
+
   const rawStep = (max - min) / Math.max(1, count);
   const magnitude = 10 ** Math.floor(Math.log10(rawStep));
   const residual = rawStep / magnitude;
   // d3-style breakpoints between the 1/2/5/10 multipliers.
-  const multiplier = residual >= Math.sqrt(50) ? 10 : residual >= Math.sqrt(10) ? 5 : residual >= Math.sqrt(2) ? 2 : 1;
+  const multiplier =
+    residual >= Math.sqrt(50)
+      ? 10
+      : residual >= Math.sqrt(10)
+        ? 5
+        : residual >= Math.sqrt(2)
+          ? 2
+          : 1;
+
   const step = multiplier * magnitude;
   const quotient = min / step;
   const rounded = Math.round(quotient);
   const firstIndex = Math.ceil(Math.abs(quotient - rounded) < 1e-9 ? rounded : quotient);
+
   const ticks = [];
   for (let index = firstIndex; ; index += 1) {
     const value = Number((index * step).toPrecision(12));
     if (value > max) break;
     ticks.push(value);
   }
+
   return ticks;
 }
 
@@ -51,12 +64,14 @@ export function seriesExtents(points) {
   let max = -Infinity;
   let minStep = Infinity;
   let maxStep = -Infinity;
+
   for (const point of points) {
     if (point.value < min) min = point.value;
     if (point.value > max) max = point.value;
     if (point.step < minStep) minStep = point.step;
     if (point.step > maxStep) maxStep = point.step;
   }
+
   return { min, max, minStep, maxStep };
 }
 
@@ -67,17 +82,20 @@ export function seriesExtents(points) {
 // midpoint height so min/max markers do not collapse.
 export function scalePoints(points, width, height, padding = PADDING) {
   if (!points.length) return [];
+
   const { minStep, maxStep } = seriesExtents(points);
   const { low, high } = paddedDomain(points);
   const left = padding.left;
   const right = width - padding.right;
   const top = padding.top;
   const bottom = height - padding.bottom;
+
   return points.map((point, index) => ({
     ...point,
-    x: maxStep === minStep
-      ? (left + right) / 2
-      : left + ((point.step - minStep) / (maxStep - minStep)) * (right - left),
+    x:
+      maxStep === minStep
+        ? (left + right) / 2
+        : left + ((point.step - minStep) / (maxStep - minStep)) * (right - left),
     y: bottom - ((point.value - low) / (high - low)) * (bottom - top),
     index,
   }));
@@ -88,6 +106,7 @@ export function scalePoints(points, width, height, padding = PADDING) {
 export function epochForStep(scaled, step) {
   let best = null;
   let bestDistance = Infinity;
+
   for (const point of scaled) {
     const distance = Math.abs(point.step - step);
     if (distance < bestDistance) {
@@ -95,6 +114,7 @@ export function epochForStep(scaled, step) {
       bestDistance = distance;
     }
   }
+
   return best && best.epoch ? best.epoch : null;
 }
 
@@ -106,16 +126,19 @@ export function xTicks(scaled, maxTicks = 8) {
     const only = scaled[0];
     return [{ x: only.x, value: only.step, epoch: only.epoch || null }];
   }
+
   let left = Infinity;
   let right = -Infinity;
   let minStep = Infinity;
   let maxStep = -Infinity;
+
   for (const point of scaled) {
     left = Math.min(left, point.x);
     right = Math.max(right, point.x);
     minStep = Math.min(minStep, point.step);
     maxStep = Math.max(maxStep, point.step);
   }
+
   return numericTicks(minStep, maxStep, maxTicks).map((value) => ({
     value,
     epoch: epochForStep(scaled, value),
@@ -128,17 +151,21 @@ export function xTicks(scaled, maxTicks = 8) {
 // epoch. Returns null when the series has no epoch data.
 export function epochAxisTicks(scaled, maxTicks = 8) {
   const firstByEpoch = new Map();
+
   for (const point of scaled) {
     if (!point.epoch) continue;
     if (!firstByEpoch.has(point.epoch)) firstByEpoch.set(point.epoch, point);
   }
   if (!firstByEpoch.size) return null;
+
   const epochs = [...firstByEpoch.keys()].sort((a, b) => a - b);
+
   return numericTicks(epochs[0], epochs[epochs.length - 1], maxTicks).map((epoch) => {
     let nearest = epochs[0];
     for (const candidate of epochs) {
       if (Math.abs(candidate - epoch) < Math.abs(nearest - epoch)) nearest = candidate;
     }
+
     const point = firstByEpoch.get(nearest);
     return { value: point.step, epoch: nearest, x: point.x };
   });
@@ -149,6 +176,7 @@ export function yTicks(points, height, padding = PADDING, count = 4) {
   const { low, high } = paddedDomain(points);
   const top = padding.top;
   const bottom = height - padding.bottom;
+
   return numericTicks(low, high, count).map((value) => ({
     value,
     y: bottom - ((value - low) / (high - low)) * (bottom - top),
@@ -160,7 +188,14 @@ export function yTicks(points, height, padding = PADDING, count = 4) {
 export function formatTick(value) {
   const abs = Math.abs(value);
   if (value === 0) return '0';
-  if (abs >= 1000) return new Intl.NumberFormat('en', { notation: 'compact', maximumSignificantDigits: 3 }).format(value);
+  if (abs >= 1000) {
+    const compact = new Intl.NumberFormat('en', {
+      notation: 'compact',
+      maximumSignificantDigits: 3,
+    });
+    return compact.format(value);
+  }
+
   const formatted = formatValue(value);
   if (formatted.includes('e')) return formatted;
   return formatted.includes('.') ? formatted.replace(/0+$/, '').replace(/\.$/, '') : formatted;
@@ -170,6 +205,7 @@ export function formatTick(value) {
 export function nearestIndex(scaled, x) {
   let best = 0;
   let bestDistance = Infinity;
+
   for (const point of scaled) {
     const distance = Math.abs(point.x - x);
     if (distance < bestDistance) {
@@ -177,6 +213,7 @@ export function nearestIndex(scaled, x) {
       bestDistance = distance;
     }
   }
+
   return best;
 }
 
@@ -184,8 +221,10 @@ export function nearestIndex(scaled, x) {
 // another series (shared crosshair across differently-sampled series).
 export function indexForStep(points, step) {
   if (!points.length || step == null) return null;
+
   let best = 0;
   let bestDistance = Infinity;
+
   points.forEach((point, index) => {
     const distance = Math.abs(point.step - step);
     if (distance < bestDistance) {
@@ -193,6 +232,7 @@ export function indexForStep(points, step) {
       bestDistance = distance;
     }
   });
+
   return best;
 }
 
@@ -209,6 +249,7 @@ export function seriesSummary(series) {
     for (const point of entry.points) {
       if (point.value < best.value) best = point;
     }
+
     return {
       name: entry.name,
       count: entry.points.length,
@@ -223,6 +264,7 @@ export function seriesSummary(series) {
 // 'down' | 'up' | 'flat' between the two most recent points, for the badge arrow.
 export function trend(points) {
   if (points.length < 2) return 'flat';
+
   const delta = points[points.length - 1].value - points[points.length - 2].value;
   if (Math.abs(delta) < 1e-12) return 'flat';
   return delta < 0 ? 'down' : 'up';
@@ -231,6 +273,7 @@ export function trend(points) {
 export function formatValue(value) {
   if (value == null || Number.isNaN(value)) return '-';
   if (value === 0) return '0';
+
   const abs = Math.abs(value);
   if (abs >= 1000 || abs < 0.001) return value.toExponential(2);
   if (abs >= 100) return value.toFixed(1);
@@ -240,10 +283,12 @@ export function formatValue(value) {
 
 export function formatDuration(seconds) {
   if (seconds == null || Number.isNaN(seconds) || seconds < 0) return null;
+
   const total = Math.floor(seconds);
   const hours = Math.floor(total / 3600);
   const minutes = Math.floor((total % 3600) / 60);
   const secs = total % 60;
+
   if (hours > 0) return `${hours}h ${minutes}m`;
   if (minutes > 0) return `${minutes}m ${secs}s`;
   return `${secs}s`;

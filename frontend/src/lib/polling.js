@@ -6,6 +6,7 @@ export const TERMINAL_STATUSES = new Set(['finished', 'failed', 'cancelled']);
 
 export const FAST_POLL_MS = 5000;
 export const SLOW_POLL_MS = 15000;
+
 // Shared by the Jobs and Executions list pages, which auto-refresh in the
 // background but keep their one-shot retry flow on failure.
 export const LIST_POLL_MS = 10000;
@@ -22,10 +23,12 @@ export function sleep(ms, signal) {
       signal?.removeEventListener('abort', onAbort);
       resolve();
     }, ms);
+
     function onAbort() {
       clearTimeout(timer);
       reject(signal.reason ?? new Error('Aborted'));
     }
+
     signal?.addEventListener('abort', onAbort, { once: true });
   });
 }
@@ -37,9 +40,14 @@ export function sleep(ms, signal) {
 export function startPolling(tick, signal) {
   let stopped = false;
   const handle = {
-    stop() { stopped = true; },
-    get stopped() { return stopped; },
+    stop() {
+      stopped = true;
+    },
+    get stopped() {
+      return stopped;
+    },
   };
+
   (async () => {
     while (!stopped && !signal?.aborted) {
       let delay;
@@ -48,7 +56,9 @@ export function startPolling(tick, signal) {
       } catch {
         return; // a tick that fails outright ends the loop; ticks handle their own retries
       }
+
       if (stopped || signal?.aborted || delay == null) return;
+
       try {
         await sleep(delay, signal);
       } catch {
@@ -56,5 +66,6 @@ export function startPolling(tick, signal) {
       }
     }
   })();
+
   return handle;
 }

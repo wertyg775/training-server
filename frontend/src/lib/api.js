@@ -1,10 +1,12 @@
 async function request(path, options = {}, base = '/api/projects') {
   const response = await fetch(`${base}${path}`, options);
   const data = await response.json().catch(() => null);
+
   if (!response.ok) {
     const detail = data?.error || data?.detail;
     throw new Error(typeof detail === 'string' ? detail : `Request failed (${response.status}).`);
   }
+
   return data;
 }
 
@@ -30,18 +32,26 @@ export function listOutputRuns(signal) {
 }
 
 export function outputDownloadUrl(executionId, path) {
-  return `/api/projects/executions/${encodeURIComponent(executionId)}/output?${new URLSearchParams({ path })}`;
+  const query = new URLSearchParams({ path });
+  return `/api/projects/executions/${encodeURIComponent(executionId)}/output?${query}`;
 }
 
 export function readProjectFile(projectId, path, signal) {
-  return request(`/${encodeURIComponent(projectId)}/file?${new URLSearchParams({ path })}`, { signal });
+  return request(`/${encodeURIComponent(projectId)}/file?${new URLSearchParams({ path })}`, {
+    signal,
+  });
 }
 
 export function submitTraining(projectId, entrypoint, epochs, datasetId, datasetTarget) {
   return request(`/${encodeURIComponent(projectId)}/training-jobs`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ entrypoint, epochs, ...(datasetId ? { dataset_id: datasetId } : {}), ...(datasetTarget ? { dataset_target: datasetTarget } : {}) }),
+    body: JSON.stringify({
+      entrypoint,
+      epochs,
+      ...(datasetId ? { dataset_id: datasetId } : {}),
+      ...(datasetTarget ? { dataset_target: datasetTarget } : {}),
+    }),
   });
 }
 
@@ -52,16 +62,25 @@ export function uploadDataset(projectId, file) {
 }
 
 export function getTrainingJob(projectId, jobId, signal) {
-  return request(`/${encodeURIComponent(projectId)}/training-jobs/${encodeURIComponent(jobId)}`, { signal });
+  return request(`/${encodeURIComponent(projectId)}/training-jobs/${encodeURIComponent(jobId)}`, {
+    signal,
+  });
 }
 
 export function getTrainingMetrics(projectId, jobId, executionId, signal) {
   const query = executionId ? `?${new URLSearchParams({ execution_id: executionId })}` : '';
-  return request(`/${encodeURIComponent(projectId)}/training-jobs/${encodeURIComponent(jobId)}/metrics${query}`, { signal });
+  return request(
+    `/${encodeURIComponent(projectId)}/training-jobs/${encodeURIComponent(jobId)}/metrics${query}`,
+    { signal },
+  );
 }
 
 export function getTrainingLogs(projectId, jobId, tail = 200, signal) {
-  return request(`/${encodeURIComponent(projectId)}/training-jobs/${encodeURIComponent(jobId)}/logs?${new URLSearchParams({ tail })}`, { signal });
+  const query = new URLSearchParams({ tail });
+  return request(
+    `/${encodeURIComponent(projectId)}/training-jobs/${encodeURIComponent(jobId)}/logs?${query}`,
+    { signal },
+  );
 }
 
 export function listProjectFiles(projectId, path = '', signal) {
@@ -78,5 +97,8 @@ export function uploadProject(name, file, signal) {
 }
 
 export function confirmTraining(projectId, jobId) {
-  return request(`/${encodeURIComponent(projectId)}/training-jobs/${encodeURIComponent(jobId)}/submit`, { method: 'POST' });
+  return request(
+    `/${encodeURIComponent(projectId)}/training-jobs/${encodeURIComponent(jobId)}/submit`,
+    { method: 'POST' },
+  );
 }

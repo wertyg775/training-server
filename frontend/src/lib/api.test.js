@@ -1,9 +1,25 @@
 import assert from 'node:assert/strict';
 import { test, afterEach } from 'node:test';
-import { getMonitoringOverview, getTrainingJob, getTrainingLogs, getTrainingMetrics, listExecutions, listOutputRuns, listProjectFiles, listReadyProjects, listTrainingJobs, outputDownloadUrl, readProjectFile, submitTraining, uploadProject } from './api.js';
+import {
+  getMonitoringOverview,
+  getTrainingJob,
+  getTrainingLogs,
+  getTrainingMetrics,
+  listExecutions,
+  listOutputRuns,
+  listProjectFiles,
+  listReadyProjects,
+  listTrainingJobs,
+  outputDownloadUrl,
+  readProjectFile,
+  submitTraining,
+  uploadProject,
+} from './api.js';
 
 const originalFetch = globalThis.fetch;
-afterEach(() => { globalThis.fetch = originalFetch; });
+afterEach(() => {
+  globalThis.fetch = originalFetch;
+});
 
 test('submits the selected script and epochs as a training request', async () => {
   globalThis.fetch = async (url, options) => {
@@ -17,7 +33,8 @@ test('submits the selected script and epochs as a training request', async () =>
 });
 
 test('surfaces rejected training requests', async () => {
-  globalThis.fetch = async () => Response.json({ detail: 'Project is not ready.' }, { status: 409 });
+  globalThis.fetch = async () =>
+    Response.json({ detail: 'Project is not ready.' }, { status: 409 });
   await assert.rejects(submitTraining('project-id', 'train.py', 1), /Project is not ready/);
 });
 
@@ -29,8 +46,12 @@ test('loads file contents with encoded paths and cancellation', async () => {
     assert.equal(options.signal, controller.signal);
     return Response.json({ path: 'src/my file#.py', content });
   };
-  assert.equal((await readProjectFile('project-id', 'src/my file#.py', controller.signal)).content, content);
-  globalThis.fetch = async () => Response.json({ detail: 'Binary files cannot be previewed.' }, { status: 400 });
+  assert.equal(
+    (await readProjectFile('project-id', 'src/my file#.py', controller.signal)).content,
+    content,
+  );
+  globalThis.fetch = async () =>
+    Response.json({ detail: 'Binary files cannot be previewed.' }, { status: 400 });
   await assert.rejects(readProjectFile('project-id', 'binary'), /Binary files/);
 });
 
@@ -42,22 +63,36 @@ test('loads root and nested directories with encoded paths and cancellation', as
     assert.equal(options.signal, controller.signal);
     return Response.json({ path: '', entries: [{ name: 'src', path: 'src', type: 'directory' }] });
   };
-  assert.equal((await listProjectFiles('project-id', '', controller.signal)).entries[0].name, 'src');
+  assert.equal(
+    (await listProjectFiles('project-id', '', controller.signal)).entries[0].name,
+    'src',
+  );
   await listProjectFiles('project-id', 'src/data & models', controller.signal);
-  assert.deepEqual(paths, ['/api/projects/project-id/files', '/api/projects/project-id/files?path=src%2Fdata+%26+models']);
+  assert.deepEqual(paths, [
+    '/api/projects/project-id/files',
+    '/api/projects/project-id/files?path=src%2Fdata+%26+models',
+  ]);
 });
 
 test('reports directory errors from the backend', async () => {
-  globalThis.fetch = async () => Response.json({ detail: 'Project is not ready.' }, { status: 409 });
+  globalThis.fetch = async () =>
+    Response.json({ detail: 'Project is not ready.' }, { status: 409 });
   await assert.rejects(listProjectFiles('project-id'), /Project is not ready/);
 });
 
 test('lists only ready projects and preserves server ordering', async () => {
   globalThis.fetch = async (url) => {
     assert.equal(url, '/api/projects/ready');
-    return Response.json([{ id: 'new', status: 'ready' }, { id: 'failed', status: 'failed' }, { id: 'old', status: 'ready' }]);
+    return Response.json([
+      { id: 'new', status: 'ready' },
+      { id: 'failed', status: 'failed' },
+      { id: 'old', status: 'ready' },
+    ]);
   };
-  assert.deepEqual((await listReadyProjects()).map((project) => project.id), ['new', 'old']);
+  assert.deepEqual(
+    (await listReadyProjects()).map((project) => project.id),
+    ['new', 'old'],
+  );
 });
 
 test('lists training jobs with cancellation support', async () => {
@@ -84,14 +119,23 @@ test('lists executions with cancellation support', async () => {
 
 test('lists output runs and builds nested file download URLs', async () => {
   const controller = new AbortController();
-  const runs = [{ execution_id: 'attempt-id', project_name: 'Demo', files: [{ path: 'models/final model.pt' }] }];
+  const runs = [
+    {
+      execution_id: 'attempt-id',
+      project_name: 'Demo',
+      files: [{ path: 'models/final model.pt' }],
+    },
+  ];
   globalThis.fetch = async (url, options) => {
     assert.equal(url, '/api/projects/outputs');
     assert.equal(options.signal, controller.signal);
     return Response.json(runs);
   };
   assert.deepEqual(await listOutputRuns(controller.signal), runs);
-  assert.equal(outputDownloadUrl('attempt-id', 'models/final model.pt'), '/api/projects/executions/attempt-id/output?path=models%2Ffinal+model.pt');
+  assert.equal(
+    outputDownloadUrl('attempt-id', 'models/final model.pt'),
+    '/api/projects/executions/attempt-id/output?path=models%2Ffinal+model.pt',
+  );
 });
 
 test('uploads ZIPs using the backend multipart field names', async () => {
@@ -127,7 +171,11 @@ test('uploads dataset as multipart and links it to a job', async () => {
   };
   const dataset = await uploadDataset('project-id', file);
   globalThis.fetch = async (url, options) => {
-    assert.deepEqual(JSON.parse(options.body), { entrypoint: 'train.py', epochs: 2, dataset_id: dataset.id });
+    assert.deepEqual(JSON.parse(options.body), {
+      entrypoint: 'train.py',
+      epochs: 2,
+      dataset_id: dataset.id,
+    });
     return Response.json({ id: 'job-id' });
   };
   await submitTraining('project-id', 'train.py', 2, dataset.id);
@@ -137,7 +185,10 @@ test('uploads dataset as multipart and links it to a job', async () => {
     assert.equal(options.signal, controller.signal);
     return Response.json({ status: 'finished', dataset: { deleted_at: '2026-09-24T00:00:00Z' } });
   };
-  assert.equal((await getTrainingJob('project-id', 'job-id', controller.signal)).status, 'finished');
+  assert.equal(
+    (await getTrainingJob('project-id', 'job-id', controller.signal)).status,
+    'finished',
+  );
 });
 
 test('checks startup with mapped data and no arguments, then submits the checked job', async () => {
@@ -145,7 +196,10 @@ test('checks startup with mapped data and no arguments, then submits the checked
   globalThis.fetch = async (url, options) => {
     assert.equal(url, '/api/projects/project-id/training-jobs');
     assert.deepEqual(JSON.parse(options.body), {
-      entrypoint: 'train.py', epochs: null, dataset_id: 'dataset-id', dataset_target: 'data/train.csv',
+      entrypoint: 'train.py',
+      epochs: null,
+      dataset_id: 'dataset-id',
+      dataset_target: 'data/train.csv',
     });
     return Response.json({ id: 'check-id', startup_check: true });
   };
@@ -173,7 +227,12 @@ test('fetches run metrics and logs for the run dashboard', async () => {
   globalThis.fetch = async (url, options) => {
     assert.equal(url, '/api/projects/project-id/training-jobs/job-id/metrics?execution_id=exec-9');
     assert.equal(options.signal, controller.signal);
-    return Response.json([{ name: 'loss', points: [{ step: 1, epoch: 1, value: 0.5, logged_at: '2026-01-01T00:00:00Z' }] }]);
+    return Response.json([
+      {
+        name: 'loss',
+        points: [{ step: 1, epoch: 1, value: 0.5, logged_at: '2026-01-01T00:00:00Z' }],
+      },
+    ]);
   };
   const controller = new AbortController();
   const series = await getTrainingMetrics('project-id', 'job-id', 'exec-9', controller.signal);
@@ -188,7 +247,9 @@ test('fetches run metrics and logs for the run dashboard', async () => {
     assert.equal(options.signal, controller.signal);
     return Response.json({ lines: ['epoch 1 done'] });
   };
-  assert.deepEqual((await getTrainingLogs('project-id', 'job-id', 200, controller.signal)).lines, ['epoch 1 done']);
+  assert.deepEqual((await getTrainingLogs('project-id', 'job-id', 200, controller.signal)).lines, [
+    'epoch 1 done',
+  ]);
   globalThis.fetch = async (url) => {
     assert.equal(url, '/api/projects/project-id/training-jobs/job-id/logs?tail=50');
     return Response.json({ lines: [] });

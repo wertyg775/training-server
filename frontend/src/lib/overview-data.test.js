@@ -25,7 +25,10 @@ test('shapes samples into index-based chart points per field', () => {
     { step: 2, epoch: 0, value: 0, logged_at: '2026-10-01T10:00:40Z' },
   ]);
   assert.deepEqual(utilizationPoints(null), []);
-  assert.deepEqual(memoryPoints(SAMPLES).map((point) => point.value), [1024, 2048, 512]);
+  assert.deepEqual(
+    memoryPoints(SAMPLES).map((point) => point.value),
+    [1024, 2048, 512],
+  );
 });
 
 test('formats memory sizes and percentages', () => {

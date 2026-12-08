@@ -46,8 +46,14 @@ export function workerOnline(worker) {
 
 export function waitedLabel(seconds) {
   if (seconds == null || Number.isNaN(Number(seconds))) return '-';
+
   const total = Math.floor(seconds);
-  const [hours, minutes, secs] = [Math.floor(total / 3600), Math.floor((total % 3600) / 60), total % 60];
+  const [hours, minutes, secs] = [
+    Math.floor(total / 3600),
+    Math.floor((total % 3600) / 60),
+    total % 60,
+  ];
+
   if (hours > 0) return `${hours}h ${minutes}m`;
   if (minutes > 0) return `${minutes}m ${secs}s`;
   return `${secs}s`;

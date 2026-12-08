@@ -1,20 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { listReadyProjects } from './api.js';
-import ProjectSidebar from './ProjectSidebar.jsx';
-import '../styles.css';
-
-function importedAt(value) {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return '-';
-  const seconds = Math.max(0, Math.floor((Date.now() - date.getTime()) / 1000));
-  if (seconds < 60) return 'Just now';
-  const [amount, unit] = seconds < 3600
-    ? [Math.floor(seconds / 60), 'minute']
-    : seconds < 86400
-      ? [Math.floor(seconds / 3600), 'hour']
-      : [Math.floor(seconds / 86400), 'day'];
-  return `${amount} ${unit}${amount === 1 ? '' : 's'} ago`;
-}
+import { listReadyProjects } from '../lib/api.js';
+import ProjectSidebar from '../components/ProjectSidebar.jsx';
+import { timeAgo } from '../lib/format.js';
+import { AppHeader, AppNav } from '../components/Shell.jsx';
+import '../../styles.css';
 
 export default function ProjectsPage({ onNavigate }) {
   const [projects, setProjects] = useState([]);
@@ -24,8 +13,10 @@ export default function ProjectsPage({ onNavigate }) {
   const [error, setError] = useState('');
   const [attempt, setAttempt] = useState(0);
   const [isUploadModalOpen, setIsUploadModalOpen] = useState(false);
+
   const selectAll = useRef(null);
   const [activeProject, setActiveProject] = useState(null);
+
   const projectOpener = useRef(null);
 
   function openProject(project, row) {
@@ -42,15 +33,25 @@ export default function ProjectsPage({ onNavigate }) {
     const controller = new AbortController();
     setLoading(true);
     setError('');
+
     listReadyProjects(controller.signal)
-      .then((data) => { if (!controller.signal.aborted) setProjects(data); })
-      .catch((failure) => { if (!controller.signal.aborted) setError(failure.message); })
-      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
+      .then((data) => {
+        if (!controller.signal.aborted) setProjects(data);
+      })
+      .catch((failure) => {
+        if (!controller.signal.aborted) setError(failure.message);
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
+      });
+
     return () => controller.abort();
   }, [attempt]);
 
   const visible = projects.filter((project) =>
-    project.name.toLowerCase().includes(query.trim().toLowerCase()));
+    project.name.toLowerCase().includes(query.trim().toLowerCase()),
+  );
+
   const showEmptyState = !loading && !error && visible.length === 0 && !query.trim();
   const allSelected = visible.length > 0 && visible.every((project) => selected.has(project.id));
   const someSelected = visible.some((project) => selected.has(project.id));
@@ -61,6 +62,7 @@ export default function ProjectsPage({ onNavigate }) {
 
   useEffect(() => {
     if (!isUploadModalOpen) return undefined;
+
     const closeOnEscape = (event) => {
       if (event.key === 'Escape') setIsUploadModalOpen(false);
     };
@@ -71,33 +73,45 @@ export default function ProjectsPage({ onNavigate }) {
   function toggleSelection(ids, checked) {
     setSelected((previous) => {
       const next = new Set(previous);
-      ids.forEach((id) => checked ? next.add(id) : next.delete(id));
+      ids.forEach((id) => (checked ? next.add(id) : next.delete(id)));
       return next;
     });
   }
 
   return (
     <>
-      <header className="brand">Training Server</header>
+      <AppHeader />
       <div className="layout">
-        <aside className="sidebar">
-          <nav className="nav" aria-label="Main">
-            <a className="nav-item active" href="#" aria-current="page"><span className="nav-icon" aria-hidden="true">▣</span>Projects</a>
-            <a className="nav-item" href="#" onClick={(event) => { event.preventDefault(); onNavigate('training-jobs'); }}><span className="nav-icon" aria-hidden="true">◉</span>Training Jobs</a>
-            <a className="nav-item" href="#" onClick={(event) => { event.preventDefault(); onNavigate('executions'); }}><span className="nav-icon" aria-hidden="true">▶</span>Executions</a>
-            <a className="nav-item" href="#" onClick={(event) => { event.preventDefault(); onNavigate('outputs'); }}><span className="nav-icon" aria-hidden="true">▤</span>Outputs</a>
-            <a className="nav-item" href="#" onClick={(event) => { event.preventDefault(); onNavigate('monitoring'); }}><span className="nav-icon" aria-hidden="true">◔</span>Monitoring</a>
-            <a className="nav-item" href="#"><span className="nav-icon" aria-hidden="true">⚙</span>Settings</a>
-          </nav>
-        </aside>
+        <AppNav active="projects" onNavigate={onNavigate} />
+
         <div className="content">
           <main className="dashboard">
             <div className="page-head">
               <h1>Projects</h1>
-              <button className={`upload-button${showEmptyState ? ' upload-button-muted' : ''}`} type="button" onClick={() => setIsUploadModalOpen(true)}><span className="plus-icon" aria-hidden="true">+</span> Upload Files</button>
+              <button
+                className={`upload-button${showEmptyState ? ' upload-button-muted' : ''}`}
+                type="button"
+                onClick={() => setIsUploadModalOpen(true)}
+              >
+                <span className="plus-icon" aria-hidden="true">
+                  +
+                </span>{' '}
+                Upload Files
+              </button>
             </div>
+
             <section aria-label="Ready projects" aria-busy={loading}>
-              {!showEmptyState && <input className="project-search" type="search" aria-label="Search projects" placeholder="Search projects" value={query} onChange={(event) => setQuery(event.target.value)} />}
+              {!showEmptyState && (
+                <input
+                  className="project-search"
+                  type="search"
+                  aria-label="Search projects"
+                  placeholder="Search projects"
+                  value={query}
+                  onChange={(event) => setQuery(event.target.value)}
+                />
+              )}
+
               {showEmptyState ? (
                 <div className="projects-empty-state" role="status">
                   <div className="empty-state-content">
@@ -106,53 +120,166 @@ export default function ProjectsPage({ onNavigate }) {
                     </svg>
                     <h2>No projects yet</h2>
                     <p>Upload your training files or scripts to begin.</p>
-                    <button className="empty-upload-button" type="button" onClick={() => setIsUploadModalOpen(true)}>Upload Files</button>
+                    <button
+                      className="empty-upload-button"
+                      type="button"
+                      onClick={() => setIsUploadModalOpen(true)}
+                    >
+                      Upload Files
+                    </button>
                   </div>
                 </div>
-              ) : <table className="projects-table">
-                <thead>
-                  <tr>
-                    <th className="col-check"><input ref={selectAll} type="checkbox" aria-label="Select all projects" checked={allSelected} disabled={!visible.length} onChange={(event) => toggleSelection(visible.map((project) => project.id), event.target.checked)} /></th>
-                    <th>Name</th><th>Source</th><th>Repository</th><th>Revision</th><th>Commit</th><th>Imported</th><th>Actions</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {loading ? <tr><td colSpan={8} role="status">Loading projects…</td></tr>
-                    : error ? <tr><td colSpan={8}><span role="alert">{error}</span> <button type="button" onClick={() => setAttempt((value) => value + 1)}>Retry</button></td></tr>
-                      : visible.length === 0 ? <tr><td colSpan={8} role="status">{query.trim() ? 'No matching projects.' : 'No ready projects yet.'}</td></tr>
-                        : visible.map((project) => (
-                          <tr key={project.id} className={`project-row${activeProject?.id === project.id ? ' project-row-active' : ''}`} onClick={(event) => openProject(project, event.currentTarget)}>
-                            <td onClick={(event) => event.stopPropagation()}><input type="checkbox" aria-label={`Select ${project.name}`} checked={selected.has(project.id)} onChange={(event) => toggleSelection([project.id], event.target.checked)} /></td>
-                            <td className="name" title={project.name}><button className="project-name-button" type="button" aria-expanded={activeProject?.id === project.id} aria-controls={activeProject ? 'project-sidebar' : undefined}>{project.name}</button></td>
-                            <td>{project.source_type === 'git' ? 'Git' : 'Upload'}</td>
-                            <td className="repo" title={project.repository_url}>{project.repository_url?.replace(/^https:\/\//, '') || '-'}</td>
-                            <td>{project.requested_revision || '-'}</td>
-                            <td title={project.resolved_commit}>{project.resolved_commit?.slice(0, 7) || '-'}</td>
-                            <td title={project.created_at}>{importedAt(project.created_at)}</td>
-                            <td>-</td>
-                          </tr>
-                        ))}
-                </tbody>
-              </table>}
+              ) : (
+                <table className="projects-table">
+                  <thead>
+                    <tr>
+                      <th className="col-check">
+                        <input
+                          ref={selectAll}
+                          type="checkbox"
+                          aria-label="Select all projects"
+                          checked={allSelected}
+                          disabled={!visible.length}
+                          onChange={(event) =>
+                            toggleSelection(
+                              visible.map((project) => project.id),
+                              event.target.checked,
+                            )
+                          }
+                        />
+                      </th>
+                      <th>Name</th>
+                      <th>Source</th>
+                      <th>Repository</th>
+                      <th>Revision</th>
+                      <th>Commit</th>
+                      <th>Imported</th>
+                      <th>Actions</th>
+                    </tr>
+                  </thead>
+
+                  <tbody>
+                    {loading ? (
+                      <tr>
+                        <td colSpan={8} role="status">
+                          Loading projects…
+                        </td>
+                      </tr>
+                    ) : error ? (
+                      <tr>
+                        <td colSpan={8}>
+                          <span role="alert">{error}</span>{' '}
+                          <button type="button" onClick={() => setAttempt((value) => value + 1)}>
+                            Retry
+                          </button>
+                        </td>
+                      </tr>
+                    ) : visible.length === 0 ? (
+                      <tr>
+                        <td colSpan={8} role="status">
+                          {query.trim() ? 'No matching projects.' : 'No ready projects yet.'}
+                        </td>
+                      </tr>
+                    ) : (
+                      visible.map((project) => (
+                        <tr
+                          key={project.id}
+                          className={
+                            activeProject?.id === project.id
+                              ? 'project-row project-row-active'
+                              : 'project-row'
+                          }
+                          onClick={(event) => openProject(project, event.currentTarget)}
+                        >
+                          <td onClick={(event) => event.stopPropagation()}>
+                            <input
+                              type="checkbox"
+                              aria-label={`Select ${project.name}`}
+                              checked={selected.has(project.id)}
+                              onChange={(event) =>
+                                toggleSelection([project.id], event.target.checked)
+                              }
+                            />
+                          </td>
+                          <td className="name" title={project.name}>
+                            <button
+                              className="project-name-button"
+                              type="button"
+                              aria-expanded={activeProject?.id === project.id}
+                              aria-controls={activeProject ? 'project-sidebar' : undefined}
+                            >
+                              {project.name}
+                            </button>
+                          </td>
+                          <td>{project.source_type === 'git' ? 'Git' : 'Upload'}</td>
+                          <td className="repo" title={project.repository_url}>
+                            {project.repository_url?.replace(/^https:\/\//, '') || '-'}
+                          </td>
+                          <td>{project.requested_revision || '-'}</td>
+                          <td className="mono" title={project.resolved_commit}>
+                            {project.resolved_commit?.slice(0, 7) || '-'}
+                          </td>
+                          <td title={project.created_at}>{timeAgo(project.created_at)}</td>
+                          <td>-</td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              )}
             </section>
           </main>
         </div>
       </div>
-      {activeProject && <ProjectSidebar key={activeProject.id} project={activeProject} onClose={closeProject} />}
+
+      {activeProject && (
+        <ProjectSidebar key={activeProject.id} project={activeProject} onClose={closeProject} />
+      )}
+
       {isUploadModalOpen && (
-        <div className="modal-backdrop" role="presentation" onMouseDown={(event) => {
-          if (event.target === event.currentTarget) setIsUploadModalOpen(false);
-        }}>
-          <section className="upload-modal" role="dialog" aria-modal="true" aria-label="Upload files">
-            <button className="modal-close" type="button" aria-label="Close upload dialog" onClick={() => setIsUploadModalOpen(false)}>×</button>
-            <label className="modal-label" htmlFor="github-url">Github URL</label>
-            <input id="github-url" className="project-search modal-search" type="search" aria-label="Github URL" placeholder="Enter link" />
-            <div className="modal-or" aria-hidden="true">Or</div>
+        <div
+          className="modal-backdrop"
+          role="presentation"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) setIsUploadModalOpen(false);
+          }}
+        >
+          <section
+            className="upload-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Upload files"
+          >
+            <button
+              className="modal-close"
+              type="button"
+              aria-label="Close upload dialog"
+              onClick={() => setIsUploadModalOpen(false)}
+            >
+              ×
+            </button>
+            <label className="modal-label" htmlFor="github-url">
+              Github URL
+            </label>
+            <input
+              id="github-url"
+              className="project-search modal-search"
+              type="search"
+              aria-label="Github URL"
+              placeholder="Enter link"
+            />
+            <div className="modal-or" aria-hidden="true">
+              Or
+            </div>
             <div className="upload-dropzone">
-              <span className="upload-dropzone-icon" aria-hidden="true">↑</span>
+              <span className="upload-dropzone-icon" aria-hidden="true">
+                ↑
+              </span>
               <span>Upload or drag ZIP</span>
             </div>
-            <button className="modal-confirm" type="button">Confirm</button>
+            <button className="modal-confirm" type="button">
+              Confirm
+            </button>
           </section>
         </div>
       )}

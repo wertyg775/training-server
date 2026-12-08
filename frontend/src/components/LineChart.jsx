@@ -11,7 +11,7 @@ import {
   trend,
   xTicks,
   yTicks,
-} from './chart-data.js';
+} from '../lib/chart-data.js';
 
 const TREND_ARROWS = { down: '↓', up: '↑', flat: '→' };
 
@@ -25,11 +25,13 @@ function tooltipLayout(hoverPoint, plotRight, baseline, metricName) {
     ...(hoverPoint.epoch != null ? [String(hoverPoint.epoch)] : []),
     metricName,
   ];
+
   const width = TOOLTIP.width;
   const height = TOOLTIP.padY * 2 + TOOLTIP.rowHeight * rows.length;
   const flip = hoverPoint.x + TOOLTIP.gap + width > plotRight;
   const x = flip ? hoverPoint.x - TOOLTIP.gap - width : hoverPoint.x + TOOLTIP.gap;
   const y = Math.max(PADDING.top + 2, Math.min(hoverPoint.y - height / 2, baseline - height - 2));
+
   return { rows, width, height, x, y };
 }
 
@@ -49,31 +51,64 @@ function TooltipRows({ width, rows }) {
     const labelWidth = Math.max(0, ...labelRefs.current.map(textLength));
     const valueWidth = Math.max(0, ...valueRefs.current.map(textLength));
     if (!labelWidth && !valueWidth) return;
+
     const blockWidth = labelWidth + TOOLTIP_COLUMN_GAP + valueWidth;
     const labelX = Math.max(6, (width - blockWidth) / 2);
     const valueX = labelX + labelWidth + TOOLTIP_COLUMN_GAP;
-    setLayout((prev) => (prev.labelX === labelX && prev.valueX === valueX ? prev : { labelX, valueX }));
+
+    setLayout((prev) =>
+      prev.labelX === labelX && prev.valueX === valueX ? prev : { labelX, valueX },
+    );
   }, [rows, width]);
 
   return rows.map((row, rowIndex) => {
     const y = TOOLTIP.padY + rowIndex * TOOLTIP.rowHeight + TOOLTIP.rowHeight / 2 + 3.5;
+
     return (
       <g key={row.label}>
         <text
-          ref={(el) => { labelRefs.current[rowIndex] = el; }}
-          className={row.metric ? 'chart-tooltip-label chart-tooltip-metric' : 'chart-tooltip-label'}
+          ref={(el) => {
+            labelRefs.current[rowIndex] = el;
+          }}
+          className={
+            row.metric ? 'chart-tooltip-label chart-tooltip-metric' : 'chart-tooltip-label'
+          }
           x={layout.labelX}
           y={y}
-        >{row.label}</text>
+        >
+          {row.label}
+        </text>
         <text
-          ref={(el) => { valueRefs.current[rowIndex] = el; }}
+          ref={(el) => {
+            valueRefs.current[rowIndex] = el;
+          }}
           className="chart-tooltip-value"
           x={layout.valueX}
           y={y}
-        >{row.value}</text>
+        >
+          {row.value}
+        </text>
       </g>
     );
   });
+}
+
+// Tooltip box drawn beside the hovered point: step, epoch (when tracked) and
+// the metric value, with the metric row accented.
+function ChartTooltip({ hoverPoint, plotRight, baseline, name }) {
+  const tip = tooltipLayout(hoverPoint, plotRight, baseline, name);
+  const rows = [
+    { label: 'step', value: tip.rows[0] },
+    ...(hoverPoint.epoch != null ? [{ label: 'epoch', value: tip.rows[1] }] : []),
+    { label: name, value: formatValue(hoverPoint.value), metric: true },
+  ];
+
+  return (
+    <g className="chart-tooltip" transform={`translate(${tip.x} ${tip.y})`}>
+      <rect className="chart-tooltip-box" width={tip.width} height={tip.height} rx={4} />
+      <TooltipRows width={tip.width} rows={rows} />
+    </g>
+  );
 }
 
 // Hand-rolled SVG line chart with proper axes: y gridlines with value labels
@@ -85,6 +120,7 @@ function TooltipRows({ width, rows }) {
 export default function LineChart({ name, points, width = 600, height = 220 }) {
   const svgRef = useRef(null);
   const [hoverStep, setHoverStep] = useState(null);
+
   const scaled = useMemo(() => scalePoints(points, width, height), [points, width, height]);
   const yTickList = useMemo(() => yTicks(points, height), [points, height]);
   const epochAxis = useMemo(() => epochAxisTicks(scaled), [scaled]);
@@ -93,21 +129,32 @@ export default function LineChart({ name, points, width = 600, height = 220 }) {
 
   const last = latestValue(points);
   const arrow = TREND_ARROWS[trend(points)];
-  const path = scaled.map((point, index) => `${index === 0 ? 'M' : 'L'}${point.x.toFixed(2)},${point.y.toFixed(2)}`).join(' ');
+  const path = scaled
+    .map((point, index) => `${index === 0 ? 'M' : 'L'}${point.x.toFixed(2)},${point.y.toFixed(2)}`)
+    .join(' ');
+
   const plotRight = width - PADDING.right;
   const baseline = height - PADDING.bottom;
-  const area = scaled.length > 1
-    ? `${path} L${scaled[scaled.length - 1].x.toFixed(2)},${baseline.toFixed(2)} L${scaled[0].x.toFixed(2)},${baseline.toFixed(2)} Z`
-    : null;
+
+  // Area under the line: the line path closed down to the baseline.
+  let area = null;
+  if (scaled.length > 1) {
+    const firstX = scaled[0].x.toFixed(2);
+    const lastX = scaled[scaled.length - 1].x.toFixed(2);
+    const floor = baseline.toFixed(2);
+    area = `${path} L${lastX},${floor} L${firstX},${floor} Z`;
+  }
 
   const { minIndex, maxIndex } = useMemo(() => {
     if (!points.length) return { minIndex: 0, maxIndex: 0 };
+
     let low = 0;
     let high = 0;
     points.forEach((entry, index) => {
       if (entry.value < points[low].value) low = index;
       if (entry.value > points[high].value) high = index;
     });
+
     return { minIndex: low, maxIndex: high };
   }, [points]);
 
@@ -116,6 +163,7 @@ export default function LineChart({ name, points, width = 600, height = 220 }) {
 
   function handleMove(event) {
     if (!scaled.length || !svgRef.current) return;
+
     const bounds = svgRef.current.getBoundingClientRect();
     const x = ((event.clientX - bounds.left) / bounds.width) * width;
     setHoverStep(scaled[nearestIndex(scaled, x)].step);
@@ -147,50 +195,87 @@ export default function LineChart({ name, points, width = 600, height = 220 }) {
         onMouseMove={handleMove}
         onMouseLeave={() => setHoverStep(null)}
       >
+        {/* Y gridlines and value labels */}
         {yTickList.map((tick) => (
           <g key={`y-${tick.value}`}>
-            <line className="chart-gridline" x1={PADDING.left} y1={tick.y} x2={plotRight} y2={tick.y} />
-            <text className="chart-y-label" x={PADDING.left - 8} y={tick.y + 3.5} textAnchor="end">{formatTick(tick.value)}</text>
+            <line
+              className="chart-gridline"
+              x1={PADDING.left}
+              y1={tick.y}
+              x2={plotRight}
+              y2={tick.y}
+            />
+            <text className="chart-y-label" x={PADDING.left - 8} y={tick.y + 3.5} textAnchor="end">
+              {formatTick(tick.value)}
+            </text>
           </g>
         ))}
-        <line className="chart-axis" x1={PADDING.left} y1={PADDING.top} x2={PADDING.left} y2={baseline} />
+
+        {/* Axes, series area, line and min/max markers */}
+        <line
+          className="chart-axis"
+          x1={PADDING.left}
+          y1={PADDING.top}
+          x2={PADDING.left}
+          y2={baseline}
+        />
         <line className="chart-axis" x1={PADDING.left} y1={baseline} x2={plotRight} y2={baseline} />
         {area && <path className="chart-area" d={area} />}
         <path className="chart-line" d={path} />
         {minIndex !== maxIndex && (
           <>
-            <circle className="chart-marker chart-marker-min" cx={scaled[minIndex].x} cy={scaled[minIndex].y} r={2.5} />
-            <circle className="chart-marker chart-marker-max" cx={scaled[maxIndex].x} cy={scaled[maxIndex].y} r={2.5} />
+            <circle
+              className="chart-marker chart-marker-min"
+              cx={scaled[minIndex].x}
+              cy={scaled[minIndex].y}
+              r={2.5}
+            />
+            <circle
+              className="chart-marker chart-marker-max"
+              cx={scaled[maxIndex].x}
+              cy={scaled[maxIndex].y}
+              r={2.5}
+            />
           </>
         )}
+
+        {/* X ticks */}
         {xTickList.map((tick, tickIndex) => (
           <g key={`x-${tickIndex}`}>
-            <line className="chart-tick-line" x1={tick.x} y1={baseline} x2={tick.x} y2={baseline + 4} />
+            <line
+              className="chart-tick-line"
+              x1={tick.x}
+              y1={baseline}
+              x2={tick.x}
+              y2={baseline + 4}
+            />
             <text className="chart-tick-label" x={tick.x} y={height - 8}>
               {tick.epoch != null ? tick.epoch : formatTick(tick.value)}
             </text>
           </g>
         ))}
+
+        {/* Hover crosshair and tooltip */}
         {hoverPoint && (
           <g>
-            <line className="chart-crosshair" x1={hoverPoint.x} y1={PADDING.top} x2={hoverPoint.x} y2={baseline} />
+            <line
+              className="chart-crosshair"
+              x1={hoverPoint.x}
+              y1={PADDING.top}
+              x2={hoverPoint.x}
+              y2={baseline}
+            />
             <circle className="chart-hover-dot" cx={hoverPoint.x} cy={hoverPoint.y} r={3} />
           </g>
         )}
-        {hoverPoint && (() => {
-          const tip = tooltipLayout(hoverPoint, plotRight, baseline, name);
-          const rows = [
-            { label: 'step', value: tip.rows[0] },
-            ...(hoverPoint.epoch != null ? [{ label: 'epoch', value: tip.rows[1] }] : []),
-            { label: name, value: formatValue(hoverPoint.value), metric: true },
-          ];
-          return (
-            <g className="chart-tooltip" transform={`translate(${tip.x} ${tip.y})`}>
-              <rect className="chart-tooltip-box" width={tip.width} height={tip.height} rx={4} />
-              <TooltipRows width={tip.width} rows={rows} />
-            </g>
-          );
-        })()}
+        {hoverPoint && (
+          <ChartTooltip
+            hoverPoint={hoverPoint}
+            plotRight={plotRight}
+            baseline={baseline}
+            name={name}
+          />
+        )}
       </svg>
       <div className="chart-axis-note">
         x-axis: {xUnit} · y-axis: {name}

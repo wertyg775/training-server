@@ -28,7 +28,12 @@ test('prefers loss for the hero chart, else the first series', () => {
 });
 
 test('computes value and step extents', () => {
-  assert.deepEqual(seriesExtents([point(10, 0.5), point(30, 0.2), point(20, 0.8)]), { min: 0.2, max: 0.8, minStep: 10, maxStep: 30 });
+  assert.deepEqual(seriesExtents([point(10, 0.5), point(30, 0.2), point(20, 0.8)]), {
+    min: 0.2,
+    max: 0.8,
+    minStep: 10,
+    maxStep: 30,
+  });
   assert.deepEqual(seriesExtents([point(4, 2)]), { min: 2, max: 2, minStep: 4, maxStep: 4 });
 });
 
@@ -53,7 +58,8 @@ test('constant series keep the midpoint height', () => {
 });
 
 test('numericTicks returns nice 1/2/5×10^k values covering the range', () => {
-  assert.deepEqual(numericTicks(2, 118, 5), [20, 40, 60, 80, 100]);  assert.deepEqual(numericTicks(0, 1, 5), [0, 0.2, 0.4, 0.6, 0.8, 1]);
+  assert.deepEqual(numericTicks(2, 118, 5), [20, 40, 60, 80, 100]);
+  assert.deepEqual(numericTicks(0, 1, 5), [0, 0.2, 0.4, 0.6, 0.8, 1]);
   assert.deepEqual(numericTicks(5, 5), [5]);
   assert.deepEqual(numericTicks(-0.4, 0.4, 5), [-0.4, -0.2, 0, 0.2, 0.4]);
 });
@@ -70,15 +76,24 @@ test('yTicks map nice values to pixels inside the padded plot area', () => {
   assert.ok(ticks.length >= 3);
   assert.ok(ticks.every((tick) => tick.y >= 12 && tick.y <= 178));
   const ys = ticks.map((tick) => tick.y);
-  assert.deepEqual(ys, [...ys].sort((a, b) => b - a));
+  assert.deepEqual(
+    ys,
+    [...ys].sort((a, b) => b - a),
+  );
 });
 
 test('xTicks produce evenly spaced step ticks aligned with the point scale', () => {
   const scaled = scalePoints([point(0, 1), point(120, 2)], 600, 200);
   const ticks = xTicks(scaled);
-  assert.deepEqual(ticks.map((tick) => tick.value), [0, 20, 40, 60, 80, 100, 120]);
+  assert.deepEqual(
+    ticks.map((tick) => tick.value),
+    [0, 20, 40, 60, 80, 100, 120],
+  );
   const xs = ticks.map((tick) => tick.x);
-  assert.deepEqual(xs, [...xs].sort((a, b) => a - b));
+  assert.deepEqual(
+    xs,
+    [...xs].sort((a, b) => a - b),
+  );
   assert.equal(ticks[0].x, 52); // left padding
   assert.equal(ticks[ticks.length - 1].x, 584); // width - right padding
   assert.ok(ticks.every((tick) => tick.epoch === null));
@@ -89,9 +104,15 @@ test('epochAxisTicks produce standardised e-labels at consistent spacing', () =>
   const points = Array.from({ length: 120 }, (_, index) => point(index, 1, index + 1));
   const scaled = scalePoints(points, 600, 200);
   const ticks = epochAxisTicks(scaled, 8);
-  assert.deepEqual(ticks.map((tick) => tick.epoch), [20, 40, 60, 80, 100, 120]);
+  assert.deepEqual(
+    ticks.map((tick) => tick.epoch),
+    [20, 40, 60, 80, 100, 120],
+  );
   const xs = ticks.map((tick) => tick.x);
-  assert.deepEqual(xs, [...xs].sort((a, b) => a - b));
+  assert.deepEqual(
+    xs,
+    [...xs].sort((a, b) => a - b),
+  );
   const gaps = xs.slice(1).map((x, index) => x - xs[index]);
   assert.ok(gaps.every((gap) => Math.abs(gap - gaps[0]) < 1e-6));
   assert.equal(epochAxisTicks(scalePoints([point(0, 1)], 600, 200)), null);

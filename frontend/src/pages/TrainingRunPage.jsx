@@ -1,33 +1,14 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { getTrainingJob, getTrainingLogs, getTrainingMetrics } from './api.js';
-import { formatValue, primarySeriesName, seriesSummary } from './chart-data.js';
-import LineChart from './LineChart.jsx';
-import { ACTIVE_STATUSES, SLOW_POLL_MS, pollInterval, startPolling } from './polling.js';
-import '../styles.css';
-
-const STATUS_LABELS = {
-  checked: 'Ready to submit',
-  queued: 'Queued',
-  building: 'Building image',
-  running: 'Running',
-  finished: 'Finished',
-  failed: 'Failed',
-  cancelled: 'Cancelled',
-};
-
-function formatSeconds(seconds) {
-  if (seconds == null) return null;
-  const total = Math.floor(seconds);
-  const hours = Math.floor(total / 3600);
-  const minutes = Math.floor((total % 3600) / 60);
-  const secs = total % 60;
-  if (hours > 0) return `${hours}h ${minutes}m ${secs}s`;
-  if (minutes > 0) return `${minutes}m ${secs}s`;
-  return `${secs}s`;
-}
+import { getTrainingJob, getTrainingLogs, getTrainingMetrics } from '../lib/api.js';
+import { formatValue, primarySeriesName, seriesSummary } from '../lib/chart-data.js';
+import LineChart from '../components/LineChart.jsx';
+import { ACTIVE_STATUSES, SLOW_POLL_MS, pollInterval, startPolling } from '../lib/polling.js';
+import { formatSeconds, jobStatusLabel } from '../lib/format.js';
+import { AppHeader, AppNav } from '../components/Shell.jsx';
+import '../../styles.css';
 
 function StatusPill({ status }) {
-  return <span className={`status-pill status-${status}`}>{STATUS_LABELS[status] || status}</span>;
+  return <span className={`status-pill status-${status}`}>{jobStatusLabel(status)}</span>;
 }
 
 function RunHeaderMeta({ job }) {
@@ -42,31 +23,57 @@ function RunHeaderMeta({ job }) {
 
 // Live view header: epoch progress bar, elapsed and ETA while the run is active.
 function LiveHeader({ job, progress }) {
-  const percent = progress && progress.epoch_total
-    ? Math.min(100, Math.round(((progress.epoch_current || 0) / progress.epoch_total) * 100))
-    : null;
+  const percent =
+    progress && progress.epoch_total
+      ? Math.min(100, Math.round(((progress.epoch_current || 0) / progress.epoch_total) * 100))
+      : null;
   return (
     <section className="run-progress card" aria-label="Run progress">
       <div className="run-progress-top">
         <StatusPill status={job.status} />
-        {job.startup_check && <span className="run-note">Startup check — metrics are not recorded</span>}
+        {job.startup_check && (
+          <span className="run-note">Startup check: metrics are not recorded</span>
+        )}
         <RunHeaderMeta job={job} />
       </div>
+
       {job.startup_check ? (
-        <p className="run-progress-line">Environment validation: {job.environment_validation?.message || 'pending'}</p>
+        <p className="run-progress-line">
+          Environment validation: {job.environment_validation?.message || 'pending'}
+        </p>
       ) : (
         <>
-          <div className="run-progress-bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent ?? undefined}>
-            <div className={percent != null ? 'run-progress-fill' : 'run-progress-fill run-progress-indeterminate'} style={percent != null ? { width: `${percent}%` } : undefined} />
+          <div
+            className="run-progress-bar"
+            role="progressbar"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={percent ?? undefined}
+          >
+            <div
+              className={
+                percent != null
+                  ? 'run-progress-fill'
+                  : 'run-progress-fill run-progress-indeterminate'
+              }
+              style={percent != null ? { width: `${percent}%` } : undefined}
+            />
           </div>
+
           <div className="run-progress-line">
-            {progress?.epoch_current
-              ? progress.epoch_total
-                ? `Epoch ${progress.epoch_current} / ${progress.epoch_total} (${percent}%)`
-                : `Epoch ${progress.epoch_current} — total unknown`
-              : 'Waiting for the first epoch…'}
-            {progress?.elapsed_seconds != null && <span> · elapsed {formatSeconds(progress.elapsed_seconds)}</span>}
-            {progress?.eta_seconds != null && <span> · ETA {formatSeconds(progress.eta_seconds)}</span>}
+            <span className="run-epoch">
+              {progress?.epoch_current
+                ? progress.epoch_total
+                  ? `Epoch ${progress.epoch_current} / ${progress.epoch_total} (${percent}%)`
+                  : `Epoch ${progress.epoch_current}, total unknown`
+                : 'Waiting for the first epoch…'}
+            </span>
+            {progress?.elapsed_seconds != null && (
+              <span>Elapsed {formatSeconds(progress.elapsed_seconds)}</span>
+            )}
+            {progress?.eta_seconds != null && (
+              <span>ETA {formatSeconds(progress.eta_seconds)}</span>
+            )}
           </div>
         </>
       )}
@@ -76,22 +83,29 @@ function LiveHeader({ job, progress }) {
 
 // Completed view header: final status, attempt outcome, duration and error.
 function CompletedHeader({ job, execution, progress }) {
-  const duration = execution?.started_at && execution?.finished_at
-    ? (new Date(execution.finished_at).getTime() - new Date(execution.started_at).getTime()) / 1000
-    : progress?.elapsed_seconds;
+  const startedAt = execution?.started_at && new Date(execution.started_at).getTime();
+  const finishedAt = execution?.finished_at && new Date(execution.finished_at).getTime();
+  const duration =
+    startedAt && finishedAt ? (finishedAt - startedAt) / 1000 : progress?.elapsed_seconds;
   return (
     <section className="run-progress card" aria-label="Run result">
       <div className="run-progress-top">
         <StatusPill status={job.status} />
-        {job.startup_check && <span className="run-note">Startup check — metrics are not recorded</span>}
+        {job.startup_check && (
+          <span className="run-note">Startup check: metrics are not recorded</span>
+        )}
         <RunHeaderMeta job={job} />
       </div>
+
       <div className="run-progress-line">
         {execution?.exit_code != null && <span>Exit code {execution.exit_code}</span>}
-        {duration != null && <span> · ran for {formatSeconds(duration)}</span>}
-        {execution?.finished_at && <span> · finished {new Date(execution.finished_at).toLocaleString()}</span>}
+        {duration != null && <span>Ran for {formatSeconds(duration)}</span>}
+        {execution?.finished_at && (
+          <span>Finished {new Date(execution.finished_at).toLocaleString()}</span>
+        )}
         {!job.error && execution?.exit_code == null && <span>Completed.</span>}
       </div>
+
       {job.error && <pre className="run-error-detail">{job.error}</pre>}
     </section>
   );
@@ -101,6 +115,7 @@ function CompletedHeader({ job, execution, progress }) {
 // all six stacked horizontally in a single row.
 function SummaryCards({ series }) {
   const summaries = seriesSummary(series);
+
   return (
     <section className="run-summary" aria-label="Final metrics">
       {summaries.map((entry) => (
@@ -146,6 +161,7 @@ export default function TrainingRunPage({ projectId, jobId, onNavigate }) {
 
   useEffect(() => {
     if (!projectId || !jobId) return undefined;
+
     const controller = new AbortController();
     const handle = startPolling(async (signal) => {
       try {
@@ -155,6 +171,7 @@ export default function TrainingRunPage({ projectId, jobId, onNavigate }) {
           getTrainingLogs(projectId, jobId, 200, signal),
         ]);
         if (controller.signal.aborted) return null;
+
         setJob(detail);
         setSeries(metrics);
         setLogs(logLines.lines);
@@ -166,6 +183,7 @@ export default function TrainingRunPage({ projectId, jobId, onNavigate }) {
         return SLOW_POLL_MS;
       }
     }, controller.signal);
+
     return () => {
       handle.stop();
       controller.abort();
@@ -178,53 +196,91 @@ export default function TrainingRunPage({ projectId, jobId, onNavigate }) {
 
   return (
     <>
-      <header className="brand">Training Server</header>
+      <AppHeader />
       <div className="layout">
-        <aside className="sidebar">
-          <nav className="nav" aria-label="Main">
-            <a className="nav-item" href="#" onClick={(event) => { event.preventDefault(); onNavigate('projects'); }}><span className="nav-icon" aria-hidden="true">▣</span>Projects</a>
-            <a className="nav-item active" href="#" onClick={(event) => { event.preventDefault(); onNavigate('training-jobs'); }} aria-current="page"><span className="nav-icon" aria-hidden="true">◉</span>Training Jobs</a>
-            <a className="nav-item" href="#" onClick={(event) => { event.preventDefault(); onNavigate('executions'); }}><span className="nav-icon" aria-hidden="true">▶</span>Executions</a>
-            <a className="nav-item" href="#" onClick={(event) => { event.preventDefault(); onNavigate('outputs'); }}><span className="nav-icon" aria-hidden="true">▤</span>Outputs</a>
-            <a className="nav-item" href="#" onClick={(event) => { event.preventDefault(); onNavigate('monitoring'); }}><span className="nav-icon" aria-hidden="true">◔</span>Monitoring</a>
-            <a className="nav-item" href="#"><span className="nav-icon" aria-hidden="true">⚙</span>Settings</a>
-          </nav>
-        </aside>
+        <AppNav active="training-jobs" onNavigate={onNavigate} />
+
         <div className="content">
           <main className="dashboard">
             <div className="page-head">
               <h1>
-                <a className="run-back" href="#" onClick={(event) => { event.preventDefault(); onNavigate('training-jobs'); }}>←</a>
+                <a
+                  className="run-back"
+                  href="#"
+                  onClick={(event) => {
+                    event.preventDefault();
+                    onNavigate('training-jobs');
+                  }}
+                >
+                  ←
+                </a>
                 {live ? 'Live training run' : 'Training run'}
               </h1>
-              {job && <span className="run-meta run-meta-muted"><span title={job.id}>{job.id.slice(0, 8)}</span>{job.active_execution_id && <span title={job.active_execution_id}>attempt {job.active_execution_id.slice(0, 8)}</span>}</span>}
+              {job && (
+                <span className="run-meta run-meta-muted">
+                  <span title={job.id}>{job.id.slice(0, 8)}</span>
+                  {job.active_execution_id && (
+                    <span title={job.active_execution_id}>
+                      attempt {job.active_execution_id.slice(0, 8)}
+                    </span>
+                  )}
+                </span>
+              )}
             </div>
+
             {error && (
               <div role="alert" className="run-error">
-                {error} <button type="button" onClick={() => setAttempt((value) => value + 1)}>Retry</button>
+                {error}{' '}
+                <button type="button" onClick={() => setAttempt((value) => value + 1)}>
+                  Retry
+                </button>
               </div>
             )}
-            {!job && !error && <div className="card run-loading" role="status">Loading run…</div>}
+
+            {!job && !error && (
+              <div className="card run-loading" role="status">
+                Loading run…
+              </div>
+            )}
+
             {job && (
               <>
-                {live
-                  ? <LiveHeader job={job} progress={job.progress} />
-                  : <CompletedHeader job={job} execution={job.execution} progress={job.progress} />}
+                {live ? (
+                  <LiveHeader job={job} progress={job.progress} />
+                ) : (
+                  <CompletedHeader job={job} execution={job.execution} progress={job.progress} />
+                )}
                 {!live && series.length > 0 && <SummaryCards series={series} />}
                 {series.length === 0 && !job.startup_check && (
                   <section className="card run-no-metrics">
-                    <h2 className="card-title">{live ? 'No metrics yet' : 'No metrics recorded'}</h2>
-                    <p>Metrics appear once the script appends lines to <code>metrics.jsonl</code> in the output directory (or prints single-line JSON per epoch).</p>
+                    <h2 className="card-title">
+                      {live ? 'No metrics yet' : 'No metrics recorded'}
+                    </h2>
+                    <p>
+                      Metrics appear once the script appends lines to <code>metrics.jsonl</code> in
+                      the output directory (or prints single-line JSON per epoch).
+                    </p>
                   </section>
                 )}
+
                 {primary && (
                   <section className="run-grid" aria-label="Metric charts">
-                    <LineChart name={primary} points={series.find((entry) => entry.name === primary).points} height={220} />
+                    <LineChart
+                      name={primary}
+                      points={series.find((entry) => entry.name === primary).points}
+                      height={220}
+                    />
                     {others.map((entry) => (
-                      <LineChart key={entry.name} name={entry.name} points={entry.points} height={220} />
+                      <LineChart
+                        key={entry.name}
+                        name={entry.name}
+                        points={entry.points}
+                        height={220}
+                      />
                     ))}
                   </section>
                 )}
+
                 <LogConsole lines={logs} follow={live} />
               </>
             )}
