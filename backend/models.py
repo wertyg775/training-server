@@ -10,13 +10,7 @@ from django.utils import timezone
 
 
 class Project(models.Model):
-    """One fixed Git snapshot; updated code requires a new import.
-
-    Both remote imports and uploads become self-contained Git repositories.
-    Import preparation populates storage_path and resolved_commit before marking
-    the project ready. Ready project contents must not be modified in place.
-    The importer must verify the repository and commit exist at storage_path.
-    """
+    """Git Project directory snapshot."""
 
     class SourceType(models.TextChoices):
         GIT = "git", "Git repository"
