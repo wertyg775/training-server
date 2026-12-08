@@ -1,3 +1,5 @@
+"""API endpoints for training jobs, startup checks, metrics, logs, and Dockerfiles."""
+
 from datetime import datetime
 from uuid import UUID
 
@@ -146,10 +148,13 @@ def create_training_request(request, project_id: UUID, payload: TrainingRequest)
     response={200: TrainingDetailResponse, 404: ErrorResponse},
 )
 def get_training_request(request, project_id: UUID, job_id: UUID):
+    """Return job details, its active or latest execution, and training progress."""
     job = TrainingJob.objects.filter(pk=job_id, project_id=project_id).first()
     if job is None:
         return 404, {"detail": "Training request not found."}
+
     execution = selected_execution(job)
+
     return {
         "id": job.pk,
         "project_id": job.project_id,
@@ -193,7 +198,7 @@ def get_training_metrics(
     names: str = "",
     execution_id: UUID | None = None,
 ):
-    """Per-series metric points, newest last, for an execution of this job.
+    """Return per-series metric points, newest last, for an execution of this job.
 
     Defaults to the active execution, else the newest attempt. While running,
     the metrics file is ingested first so polling sees fresh per-epoch data.
@@ -201,23 +206,29 @@ def get_training_metrics(
     job = TrainingJob.objects.filter(pk=job_id, project_id=project_id).first()
     if job is None:
         return 404, {"detail": "Training request not found."}
+
     if execution_id is not None:
         execution = job.executions.filter(pk=execution_id).first()
         if execution is None:
             return 404, {"detail": "Execution not found."}
     else:
         execution = selected_execution(job)
-    if execution is not None and execution.state == "running":
+
+    if execution is None:
+        return []
+
+    if execution.state == "running":
         try:
             ingest_metrics_file(execution)
         except (OSError, ValueError):
-            pass  # serve the stored points when the output is unavailable
-    if execution is None:
-        return []
+            # Serve already-stored points when the output file is unavailable.
+            pass
+
     points = MetricPoint.objects.filter(execution=execution)
     wanted = {name.strip() for name in names.split(",") if name.strip()}
     if wanted:
         points = points.filter(name__in=wanted)
+
     series: dict[str, list] = {}
     for point in points.order_by("epoch", "step", "logged_at"):
         series.setdefault(point.name, []).append(
@@ -228,6 +239,7 @@ def get_training_metrics(
                 "logged_at": point.logged_at,
             }
         )
+
     return [{"name": name, "points": values} for name, values in series.items()]
 
 
@@ -236,13 +248,15 @@ def get_training_metrics(
     response={200: LogsResponse, 404: ErrorResponse},
 )
 def get_training_logs(request, project_id: UUID, job_id: UUID, tail: int = 200):
-    """Recent container log lines of the active or newest execution."""
+    """Return recent container log lines of the active or newest execution."""
     job = TrainingJob.objects.filter(pk=job_id, project_id=project_id).first()
     if job is None:
         return 404, {"detail": "Training request not found."}
+
     execution = selected_execution(job)
     lines = execution.log_tail.splitlines() if execution else []
     tail = max(1, min(tail, 1000))
+
     return {"lines": lines[-tail:]}
 
 
@@ -251,9 +265,11 @@ def get_training_logs(request, project_id: UUID, job_id: UUID, tail: int = 200):
     response={200: str, 404: ErrorResponse},
 )
 def download_training_dockerfile(request, project_id: UUID, job_id: UUID):
+    """Download the project or generated Dockerfile saved on the training job."""
     job = TrainingJob.objects.filter(pk=job_id, project_id=project_id).first()
     if job is None or not job.dockerfile_source:
         return 404, {"detail": "Training Dockerfile not found."}
+
     response = HttpResponse(job.dockerfile, content_type="text/plain; charset=utf-8")
     response["Content-Disposition"] = 'attachment; filename="Dockerfile"'
     return response
@@ -264,6 +280,7 @@ def download_training_dockerfile(request, project_id: UUID, job_id: UUID):
     response={200: TrainingResponse, 400: ErrorResponse, 404: ErrorResponse},
 )
 def submit_checked_training(request, project_id: UUID, job_id: UUID):
+    """Confirm a passed startup check and queue the job for full training."""
     try:
         return confirm_training(project_id, job_id)
     except TrainingJob.DoesNotExist:

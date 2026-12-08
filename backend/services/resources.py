@@ -14,10 +14,13 @@ from backend.models import (
 from backend.services.states import ACTIVE_EXECUTIONS
 
 logger = logging.getLogger(__name__)
+
 # At the default 20s worker tick this keeps ~4 hours of history per run.
 MAX_SAMPLES_PER_EXECUTION = 720
+
 # Points served to the overview charts; the rest stays queryable in the DB.
 SAMPLES_SHOWN = 60
+
 # The worker ticks every ~20s; anything past this is reported as offline.
 HEARTBEAT_STALE_SECONDS = 90
 
@@ -45,13 +48,16 @@ def parse_gpu_sample(raw):
     """
     if not isinstance(raw, str) or not raw.strip():
         return None
+
     parts = [part.strip() for part in raw.strip().splitlines()[-1].split(",")]
     if len(parts) != 3:
         return None
+
     try:
         utilization, used, total = (float(part) for part in parts)
     except ValueError:
         return None
+
     if not 0 <= utilization <= 100 or used < 0 or not 0 < total or used > total:
         return None
     return utilization, used, total
@@ -68,12 +74,14 @@ def sample_execution(execution, executor):
         if parsed is None:
             logger.warning("Unparseable GPU sample for execution %s", execution.pk)
             return None
+
         sample = ResourceSample.objects.create(
             execution=execution,
             utilization=parsed[0],
             memory_used_mib=parsed[1],
             memory_total_mib=parsed[2],
         )
+
         stale = ResourceSample.objects.filter(execution=execution).exclude(
             pk__in=(
                 ResourceSample.objects.filter(execution=execution)
@@ -83,6 +91,7 @@ def sample_execution(execution, executor):
         )
         if stale.exists():
             stale.delete()
+
         return sample
     except Exception:
         logger.exception(
@@ -92,9 +101,11 @@ def sample_execution(execution, executor):
 
 
 def _worker_status():
+    """Return the worker heartbeat timestamp, staleness flag, and reported GPUs."""
     heartbeat = WorkerHeartbeat.objects.filter(pk=WorkerHeartbeat.HEARTBEAT_ID).first()
     if heartbeat is None:
         return {"last_seen": None, "stale": True, "gpus": []}
+
     return {
         "last_seen": heartbeat.last_seen,
         "stale": heartbeat.last_seen
@@ -104,14 +115,14 @@ def _worker_status():
 
 
 def _gpu_state(gpu, attempt):
-    """One GPU's overview entry: busy state, current job and recent samples."""
+    """Build one GPU's overview entry: busy state, current job, and recent samples."""
     latest = (
         attempt.resource_samples.order_by("-sampled_at", "-id").first()
         if attempt
         else None
     )
+
     samples = []
-    series = []
     if attempt:
         series = list(
             attempt.resource_samples.order_by("-sampled_at", "-id")[:SAMPLES_SHOWN]
@@ -125,6 +136,7 @@ def _gpu_state(gpu, attempt):
             }
             for sample in series
         ]
+
     job = attempt.training_job if attempt else None
     return {
         "id": gpu,
@@ -149,9 +161,10 @@ def _gpu_state(gpu, attempt):
 
 
 def monitoring_overview():
-    """Single-GPU resource overview: worker, GPUs and the queued jobs."""
+    """Return the single-GPU resource overview: worker, GPUs, and queued jobs."""
     worker = _worker_status()
     gpus = worker["gpus"] or list(settings.TRAINING_GPUS)
+
     # One active execution at most per GPU, enforced by the reservation
     # constraint; assigned values are resolved UUIDs after normalization.
     attempts = {
@@ -160,6 +173,7 @@ def monitoring_overview():
         .exclude(assigned_gpu="")
         .select_related("training_job__project")
     }
+
     now = timezone.now()
     queue = []
     for position, job in enumerate(
@@ -179,6 +193,7 @@ def monitoring_overview():
                 "waited_seconds": max(0.0, (now - job.created_at).total_seconds()),
             }
         )
+
     return {
         "worker": {
             "last_seen": worker["last_seen"],

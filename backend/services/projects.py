@@ -27,15 +27,21 @@ def list_ready_projects():
 
 
 class ProjectNotReady(ValueError):
-    """The project cannot be browsed until its import is ready."""
+    """Raised when a project is accessed before its import completes."""
+
+
+# Snapshot browsing
 
 
 def _tree_entries(project, tree):
+    """Parse `git ls-tree -z` records into (name, entry_type, object_id) tuples."""
     output = _git(project.storage_path, "ls-tree", "-z", tree)
     entries = []
+
     for record in output.split("\0"):
         if not record:
             continue
+
         metadata, name = record.split("\t", 1)
         mode, kind, object_id = metadata.split()
         entry_type = (
@@ -48,6 +54,7 @@ def _tree_entries(project, tree):
             else "file"
         )
         entries.append((name, entry_type, object_id))
+
     return entries
 
 
@@ -55,7 +62,7 @@ def list_project_files(project_id, path=""):
     """List one committed directory, without following symlinks or submodules.
 
     An empty path selects the root. Missing projects raise Project.DoesNotExist;
-    invalid paths, unavailable snapshots and non-directory paths raise ValueError.
+    invalid paths, unavailable snapshots, and non-directory paths raise ValueError.
     Only relative paths are returned, never server storage locations.
     """
     project = Project.objects.get(pk=project_id)
@@ -63,6 +70,7 @@ def list_project_files(project_id, path=""):
         raise ProjectNotReady("Project is not ready.")
     if not project.storage_path or not project.resolved_commit:
         raise ValueError("Project snapshot is unavailable.")
+
     if (
         not isinstance(path, str)
         or PurePosixPath(path).is_absolute()
@@ -71,6 +79,7 @@ def list_project_files(project_id, path=""):
         or "\0" in path
     ):
         raise ValueError("Select a relative directory within the project.")
+
     parts = PurePosixPath(path).parts
     tree = f"{project.resolved_commit}^{{tree}}"
     for part in parts:
@@ -83,6 +92,7 @@ def list_project_files(project_id, path=""):
         if match[1] != "directory":
             raise ValueError("Selected path is not a directory.")
         tree = match[2]
+
     entries = [
         {"name": name, "path": "/".join((*parts, name)), "type": kind}
         for name, kind, _ in _tree_entries(project, tree)
@@ -102,6 +112,7 @@ def read_project_file(project_id, path):
         or "\0" in path
     ):
         raise ValueError("Select a relative file within the project.")
+
     relative = PurePosixPath(path)
     parent = str(relative.parent)
     listing = list_project_files(project_id, parent)
@@ -110,13 +121,16 @@ def read_project_file(project_id, path):
     )
     if entry is None or entry["type"] != "file":
         raise ValueError("Select a regular file in the project snapshot.")
+
     project = Project.objects.get(pk=project_id)
     tree = f"{project.resolved_commit}:{listing['path']}"
     object_id = next(
         item[2] for item in _tree_entries(project, tree) if item[0] == relative.name
     )
+
     if int(_git(project.storage_path, "cat-file", "-s", object_id)) > 1024 * 1024:
         raise ValueError("File is too large to preview (maximum 1 MiB).")
+
     raw = _git(project.storage_path, "cat-file", "blob", object_id, raw=True)
     try:
         content = raw.decode("utf-8")
@@ -124,18 +138,23 @@ def read_project_file(project_id, path):
         raise ValueError("Only UTF-8 text files can be previewed.") from exc
     if "\0" in content:
         raise ValueError("Binary files cannot be previewed.")
+
     return {"path": entry["path"], "content": content}
 
 
+# Project import
+
+
 class ImportFailure(Exception):
+    """Raised when project import fails after creating the Project record."""
+
     def __init__(self, project):
         self.project = project
         super().__init__(project.error)
 
 
-# Executes git commands
 def _git(directory, *arguments, raw=False):
-    """Run a git command from spawned child process"""
+    """Run git in a sanitized environment (HTTPS only, no hooks or prompts)."""
     environment = {
         key: value for key, value in os.environ.items() if not key.startswith("GIT_")
     }
@@ -145,6 +164,7 @@ def _git(directory, *arguments, raw=False):
         GIT_CONFIG_GLOBAL=os.devnull,
         GIT_ALLOW_PROTOCOL="https",
     )
+
     try:
         output = subprocess.run(
             [
@@ -170,6 +190,7 @@ def _git(directory, *arguments, raw=False):
 
 
 def _extract(upload, destination):
+    """Validate and extract an uploaded ZIP archive into destination."""
     with tempfile.TemporaryFile() as archive:
         size = 0
         for chunk in upload.chunks():
@@ -178,11 +199,13 @@ def _extract(upload, destination):
                 raise ValueError("Uploaded ZIP exceeds the upload size limit.")
             archive.write(chunk)
         archive.seek(0)
+
         try:
             with zipfile.ZipFile(archive) as zipped:
                 entries = zipped.infolist()
                 if len(entries) > settings.PROJECT_UPLOAD_MAX_FILES:
                     raise ValueError("Uploaded ZIP contains too many files.")
+
                 total = 0
                 for entry in entries:
                     path = PurePosixPath(entry.filename)
@@ -195,14 +218,17 @@ def _extract(upload, destination):
                         raise ValueError(
                             "Uploaded ZIP contains an unsafe path or symbolic link."
                         )
+
                     # Uploaded Git metadata is not trusted; commit the actual files.
                     if ".git" in path.parts:
                         continue
+
                     total += entry.file_size
                     if total > settings.PROJECT_EXTRACT_MAX_BYTES:
                         raise ValueError(
                             "Extracted ZIP exceeds the storage size limit."
                         )
+
                     target = destination.joinpath(*path.parts)
                     if entry.is_dir():
                         target.mkdir(parents=True, exist_ok=True)
@@ -218,15 +244,16 @@ def _extract(upload, destination):
 
 def import_project(*, name, upload=None, repository_url=""):
     """Create a ready snapshot, or retain a failed import with its error."""
-    ## Check for upload and validate url
     if (upload is None) == (not repository_url):
         raise ValueError("Provide exactly one ZIP file or repository URL.")
+
     if repository_url:
         url = urlsplit(repository_url)
         if url.scheme != "https" or not url.hostname or url.username or url.password:
             raise ValueError(
                 "Repository URL must use HTTPS without embedded credentials."
             )
+
     project = Project.objects.create(
         name=name,
         source_type=Project.SourceType.UPLOAD
@@ -236,9 +263,11 @@ def import_project(*, name, upload=None, repository_url=""):
     )
     destination = Path(settings.PROJECT_STORAGE_ROOT).resolve() / str(project.id)
     created = False
+
     try:
         destination.mkdir(parents=True, exist_ok=False)
         created = True
+
         if upload is not None:
             _extract(upload, destination)
             _git(destination, "init", "--template=")
@@ -266,6 +295,7 @@ def import_project(*, name, upload=None, repository_url=""):
                 repository_url,
                 ".",
             )
+
         project.resolved_commit = _git(destination, "rev-parse", "HEAD^{commit}")
         _git(destination, "checkout", "--detach", project.resolved_commit)
         project.storage_path = str(destination)
@@ -276,6 +306,7 @@ def import_project(*, name, upload=None, repository_url=""):
     except (ValueError, OSError, ValidationError) as exc:
         if created:
             shutil.rmtree(destination)
+
         project.status = Project.Status.FAILED
         project.error = (
             str(exc)
@@ -300,12 +331,14 @@ def export_snapshot(project, destination):
             f"--output={archive}",
             project.resolved_commit,
         )
+
         total = 0
         with tarfile.open(archive) as source:
             for count, member in enumerate(source, start=1):
                 path = PurePosixPath(member.name)
                 if path.is_absolute() or ".." in path.parts or "\\" in member.name:
                     raise ValueError("Snapshot contains an unsafe build-context path.")
+
                 if any(
                     part in {".git", ".venv", "venv", "__pycache__"}
                     for part in path.parts
@@ -313,6 +346,7 @@ def export_snapshot(project, destination):
                     continue
                 if path.name == ".env" or path.name.startswith(".env."):
                     continue
+
                 if count > settings.PROJECT_UPLOAD_MAX_FILES:
                     raise ValueError("Build context contains too many entries.")
                 if member.isdir():
@@ -321,11 +355,13 @@ def export_snapshot(project, destination):
                     raise ValueError(
                         "Build context must not contain symlinks or special files."
                     )
+
                 total += member.size
                 if total > settings.PROJECT_EXTRACT_MAX_BYTES:
                     raise ValueError(
                         "Build context exceeds the project storage size limit."
                     )
+
                 target = destination.joinpath(*path.parts)
                 target.parent.mkdir(parents=True, exist_ok=True)
                 with (
@@ -334,6 +370,7 @@ def export_snapshot(project, destination):
                 ):
                     shutil.copyfileobj(incoming, output)
                 target.chmod(0o755 if member.mode & 0o111 else 0o644)
+
     submodules = _git(project.storage_path, "ls-tree", "-r", project.resolved_commit)
     if any(line.startswith("160000 ") for line in submodules.splitlines()):
         raise ValueError(

@@ -1,3 +1,5 @@
+"""API endpoints for browsing and downloading training run outputs."""
+
 from datetime import datetime
 from pathlib import PurePosixPath
 from uuid import UUID
@@ -40,15 +42,18 @@ def get_outputs(request):
     response={200: str, 400: ErrorResponse, 404: ErrorResponse},
 )
 def download_output(request, execution_id: UUID, path: str):
+    """Download one saved output file from an execution's output directory."""
     execution = ContainerExecution.objects.filter(pk=execution_id).first()
     if execution is None:
         return 404, {"detail": "Execution not found."}
+
     try:
         output = open_output_file(execution, path)
     except ValueError as exc:
         return 400, {"detail": str(exc)}
     except (FileNotFoundError, NotADirectoryError, OSError):
         return 404, {"detail": "Output file not found."}
+
     return DjangoFileResponse(
         output, as_attachment=True, filename=PurePosixPath(path).name
     )

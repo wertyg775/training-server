@@ -82,6 +82,7 @@ def _validate_dataset_target(dataset_target, entrypoint, dataset_id):
         or target.parts[0] in {".git", ".venv"}
     ):
         raise ValueError("Dataset location must be a relative path within the project.")
+
     path = PurePosixPath(entrypoint)
     if path == target or target in path.parents:
         raise ValueError("Dataset location must not hide the selected Python file.")
@@ -98,6 +99,7 @@ def submit_training(
     dataset_target="",
     startup_check=False,
 ):
+    """Validate inputs, prepare the Dockerfile, attach any dataset, and save the job."""
     job = TrainingJob(
         project_id=project_id,
         entrypoint=entrypoint,
@@ -106,21 +108,25 @@ def submit_training(
         startup_check=startup_check,
         requested_gpu=requested_gpu,
     )
+
     # Validate paths before looking up the snapshot or creating any records.
     job.clean()
     job.entrypoint = _validate_entrypoint(project_id, entrypoint)
     job.dockerfile, job.dockerfile_source = prepare_dockerfile(
         project_id, job.entrypoint, job.arguments
     )
+
     if dataset_id:
         dataset = _validate_dataset_assignment(project_id, dataset_id)
         job.dataset = dataset
         dataset.expires_at = None
         dataset.save(update_fields=["expires_at"])
+
     if dataset_target:
         job.dataset_target = _validate_dataset_target(
             dataset_target, job.entrypoint, dataset_id
         )
+
     job.full_clean()
     job.save()
     return job
@@ -128,10 +134,13 @@ def submit_training(
 
 @transaction.atomic
 def confirm_training(project_id, job_id):
+    """Transition a passed startup-check job into the training queue."""
     job = TrainingJob.objects.select_for_update().get(pk=job_id, project_id=project_id)
     if not job.startup_check or job.status != "checked":
         raise ValueError("Wait for a successful startup check before submitting.")
+
     hold_dataset(job)
+
     job.startup_check = False
     job.status = "queued"
     job.finished_at = None
@@ -143,7 +152,10 @@ def confirm_training(project_id, job_id):
 
 
 def validate_uv_project(metadata, lock, python_pin=""):
-    """Validate static inputs; uv performs authoritative lock checks at build time."""
+    """Validate static uv inputs and return a compatible Python version.
+
+    uv performs authoritative lock checks at image build time.
+    """
     project = metadata.get("project")
     if not isinstance(project, dict):
         raise ValueError(
@@ -156,6 +168,7 @@ def validate_uv_project(metadata, lock, python_pin=""):
         raise ValueError(
             "project.name, project.version and requires-python must be strings."
         )
+
     try:
         name = canonicalize_name(project.get("name", ""), validate=True)
         version = Version(project.get("version", ""))
@@ -165,10 +178,12 @@ def validate_uv_project(metadata, lock, python_pin=""):
             "pyproject.toml needs a valid project.name, static project.version, "
             "and requires-python constraint. Use uv init and uv lock to prepare it."
         ) from exc
+
     if project.get("dynamic"):
         raise ValueError(
             "Dynamic project metadata requires a user-supplied Dockerfile."
         )
+
     dependencies = project.get("dependencies", [])
     if not isinstance(dependencies, list) or any(
         not isinstance(item, str) for item in dependencies
@@ -181,6 +196,7 @@ def validate_uv_project(metadata, lock, python_pin=""):
         raise ValueError(
             "project.dependencies contains an invalid requirement."
         ) from exc
+
     tool = metadata.get("tool", {})
     uv = tool.get("uv", {}) if isinstance(tool, dict) else None
     if not isinstance(uv, dict) or uv.get("managed") is False or "workspace" in uv:
@@ -188,6 +204,7 @@ def validate_uv_project(metadata, lock, python_pin=""):
             "Automatic generation supports managed, single-project uv environments. "
             "Supply a Dockerfile for unmanaged projects or workspaces."
         )
+
     packages = lock.get("package")
     if (
         type(lock.get("version")) is not int
@@ -197,6 +214,7 @@ def validate_uv_project(metadata, lock, python_pin=""):
         raise ValueError(
             "uv.lock is not a supported uv lockfile. Regenerate it with uv lock."
         )
+
     root = next(
         (
             item
@@ -225,9 +243,11 @@ def validate_uv_project(metadata, lock, python_pin=""):
         candidates = [python_pin]
     else:
         candidates = ["3.12", "3.13", "3.14", "3.11", "3.10"]
+
     for candidate in candidates:
         if Version(candidate) in python_spec:
             return candidate
+
     raise ValueError(
         "No supported Python version satisfies requires-python. "
         "Pin a compatible version in .python-version or supply a Dockerfile."
@@ -235,6 +255,7 @@ def validate_uv_project(metadata, lock, python_pin=""):
 
 
 def prepare_dockerfile(project_id, entrypoint, arguments):
+    """Return (dockerfile_text, source) using the project's Dockerfile or uv metadata."""
     entries = {
         entry["name"]: entry["type"]
         for entry in list_project_files(project_id)["entries"]
@@ -262,9 +283,11 @@ def prepare_dockerfile(project_id, entrypoint, arguments):
             documents[name] = tomllib.loads(read(name))
         except tomllib.TOMLDecodeError as exc:
             raise ValueError(f"{name} is not valid TOML.") from exc
+
     python_pin = read(".python-version").strip() if ".python-version" in entries else ""
     if "uv.toml" in entries:
         raise ValueError("Move uv.toml settings into [tool.uv] or supply a Dockerfile.")
+
     python_version = validate_uv_project(
         documents["pyproject.toml"], documents["uv.lock"], python_pin
     )
@@ -290,7 +313,7 @@ def prepare_dockerfile(project_id, entrypoint, arguments):
 
 
 def _runtime_checks_script(entrypoint, imports, check_cuda):
-    """Build the python -c script exercising syntax, imports and optional CUDA."""
+    """Build the python -c script exercising syntax, imports, and optional CUDA."""
     checks = (
         "import importlib, pathlib, sys; "
         f"p=pathlib.Path({json.dumps('/app/' + entrypoint)}); "
@@ -346,7 +369,10 @@ def validate_environment(
     runner=None,
     progress=None,
 ):
-    """Persist measured results; run the image's default command only when requested."""
+    """Build the job's image, run runtime checks, and persist the validation report.
+
+    Runs the image's default command only when `run_entrypoint` is requested.
+    """
     if not job.dockerfile or not job.dockerfile_source:
         raise ValueError(
             "This job has no saved Dockerfile. Submit a new training request."
@@ -360,6 +386,7 @@ def validate_environment(
         r"(?:[0-9]+|GPU-[a-fA-F0-9-]+)", job.requested_gpu
     ):
         raise ValueError("Select one GPU index or UUID.")
+
     runner = runner or subprocess.run
     report = {
         "status": "running",
@@ -373,6 +400,7 @@ def validate_environment(
     }
     job.environment_validation = report
     job.save(update_fields=["environment_validation"])
+
     image_id = None
     container = "training-validation-" + uuid.uuid4().hex
     image_tag = "training-validation:" + uuid.uuid4().hex
@@ -386,9 +414,11 @@ def validate_environment(
             )
         except subprocess.TimeoutExpired as exc:
             raise ValueError(f"{step} timed out after {limit} seconds.") from exc
+
         if result.returncode:
             detail = bounded(result.stderr or result.stdout or "No diagnostic output.")
             raise ValueError(f"{step} failed:\n{detail}")
+
         report["steps"].append(step)
         return result.stdout
 
@@ -396,12 +426,14 @@ def validate_environment(
         execute(
             "Docker access", ["docker", "info", "--format", "{{.ServerVersion}}"], 30
         )
+
         with tempfile.TemporaryDirectory(prefix="training-validation-") as temporary:
             root = Path(temporary)
             context = root / "context"
             context.mkdir()
             export_snapshot(job.project, context)
             (context / "Dockerfile").write_text(job.dockerfile)
+
             iidfile = root / "image-id"
             execute(
                 "Image build",
@@ -416,11 +448,13 @@ def validate_environment(
                 ],
                 timeout,
             )
+
             image_id = iidfile.read_text().strip()
             if not re.fullmatch(r"sha256:[a-f0-9]{64}", image_id):
                 image_id = None
                 raise ValueError("Docker did not return a valid image ID.")
             report["image_id"] = image_id
+
             checks = _runtime_checks_script(job.entrypoint, imports, check_cuda)
             command = _runtime_command(job, check_cuda, container)
             report["runtime_output"] = bounded(
@@ -430,24 +464,30 @@ def validate_environment(
                     min(timeout, 120),
                 )
             )
+
             if run_entrypoint:
                 report["entrypoint_output"] = bounded(
                     execute("Default command", [*command, image_id], min(timeout, 120))
                 )
+
             report["status"] = "passed"
     except (OSError, ValueError, tarfile.TarError, subprocess.SubprocessError) as exc:
         report["status"] = "failed"
         report["error"] = str(exc)
     finally:
         # A timed-out Docker client can leave its container running.
-        cleanup = [["docker", "rm", "--force", container]]
-        cleanup.append(["docker", "image", "rm", image_tag])
+        cleanup = [
+            ["docker", "rm", "--force", container],
+            ["docker", "image", "rm", image_tag],
+        ]
         for command in cleanup:
             try:
                 runner(command, capture_output=True, text=True, timeout=30, check=False)
             except (OSError, subprocess.SubprocessError):
                 pass
+
         report["finished_at"] = timezone.now().isoformat()
         job.environment_validation = report
         job.save(update_fields=["environment_validation"])
+
     return report

@@ -16,6 +16,7 @@ MAX_FOLDER_DEPTH = 16
 
 
 def _output_directory(execution):
+    """Return the execution's output path only if it matches the expected root."""
     root = Path(settings.TRAINING_OUTPUT_ROOT).resolve()
     expected = root / str(execution.training_job_id) / str(execution.pk)
     if Path(execution.output_path) != expected:
@@ -24,10 +25,12 @@ def _output_directory(execution):
 
 
 def _files_in(directory):
+    """Walk an output directory iteratively, enforcing entry, file, and depth caps."""
     files = []
     pending = [(directory, "", 0)]
     scanned = 0
     truncated = False
+
     while pending and not truncated:
         folder, prefix, depth = pending.pop()
         try:
@@ -37,12 +40,14 @@ def _files_in(directory):
                     if scanned > MAX_SCANNED_ENTRIES or len(files) >= MAX_LISTED_FILES:
                         truncated = True
                         break
+
                     if "\\" in entry.name:
                         continue
                     try:
                         entry.name.encode("utf-8")
                     except UnicodeEncodeError:
                         continue
+
                     relative = f"{prefix}{entry.name}"
                     try:
                         if entry.is_dir(follow_symlinks=False):
@@ -65,6 +70,7 @@ def _files_in(directory):
                         continue
         except OSError:
             continue
+
     return sorted(files, key=lambda file: file["path"].lower()), truncated
 
 
@@ -81,14 +87,17 @@ def list_output_runs():
         )
         .order_by("-created_at", "-id")
     )
+
     runs = []
     for execution in executions:
         directory = _output_directory(execution)
         if directory is None or not directory.is_dir() or directory.is_symlink():
             continue
+
         files, truncated = _files_in(directory)
         if not files and not truncated:
             continue
+
         runs.append(
             {
                 "execution_id": execution.pk,
@@ -102,6 +111,7 @@ def list_output_runs():
                 "truncated": truncated,
             }
         )
+
     return runs
 
 
@@ -117,8 +127,11 @@ def open_output_file(execution, path):
         or "\0" in path
     ):
         raise ValueError("Select a relative output file.")
+
     if _output_directory(execution) is None:
         raise FileNotFoundError(path)
+
+    # Walk segment-by-segment with dir_fd and O_NOFOLLOW to prevent symlink escapes.
     directory_flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
     fd = os.open(Path(settings.TRAINING_OUTPUT_ROOT).resolve(), directory_flags)
     try:
@@ -130,6 +143,7 @@ def open_output_file(execution, path):
             next_fd = os.open(part, directory_flags, dir_fd=fd)
             os.close(fd)
             fd = next_fd
+
         file_fd = os.open(
             relative.parts[-1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=fd
         )

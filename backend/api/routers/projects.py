@@ -1,3 +1,5 @@
+"""API endpoints for importing, browsing, and attaching datasets to projects."""
+
 from datetime import datetime
 from typing import Literal
 from uuid import UUID
@@ -98,6 +100,7 @@ def get_project_files(request, project_id: UUID, path: str = ""):
     },
 )
 def get_project_file(request, project_id: UUID, path: str):
+    """Preview a UTF-8 file from a ready project's committed snapshot."""
     try:
         return read_project_file(project_id, path)
     except Project.DoesNotExist:
@@ -118,6 +121,7 @@ def get_project_file(request, project_id: UUID, path: str):
     },
 )
 def create_dataset(request, project_id: UUID, file: File[UploadedFile]):
+    """Upload a temporary dataset file or ZIP archive for a ready project."""
     try:
         return 201, upload_dataset(project_id, file)
     except Project.DoesNotExist:
@@ -129,6 +133,7 @@ def create_dataset(request, project_id: UUID, file: File[UploadedFile]):
 
 
 def _import(**kwargs):
+    """Run project import and map failures to HTTP status codes."""
     try:
         return 201, import_project(**kwargs)
     except ImportFailure as exc:
@@ -144,6 +149,7 @@ def upload_project(request, name: Form[str], file: File[UploadedFile]):
     """Import a folder as a ZIP archive, preserving its relative file paths."""
     if not name.strip() or len(name) > 255:
         return 422, {"detail": "Name must contain between 1 and 255 characters."}
+
     return _import(name=name, upload=file)
 
 
@@ -154,4 +160,5 @@ def import_git_project(request, payload: GitImport):
     """Import the default branch of an HTTPS Git repository."""
     if not payload.name.strip():
         return 422, {"detail": "Name must not be blank."}
+
     return _import(**payload.model_dump())

@@ -1,3 +1,5 @@
+"""Application liveness endpoint."""
+
 from ninja import Router, Schema
 
 router = Router(tags=["health"])

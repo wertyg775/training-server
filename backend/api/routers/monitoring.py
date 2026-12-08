@@ -1,3 +1,5 @@
+"""API endpoints for worker, GPU, and queue monitoring."""
+
 from datetime import datetime
 from uuid import UUID
 
