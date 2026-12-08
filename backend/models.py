@@ -8,6 +8,8 @@ from django.core.exceptions import ValidationError
 from django.db import models
 from django.utils import timezone
 
+from backend.gpu import GPU_REFERENCE
+
 
 class Project(models.Model):
     """Git Project directory snapshot."""
@@ -122,7 +124,7 @@ class TrainingJob(models.Model):
 
     def clean(self):
         super().clean()
-        if not re.fullmatch(r"(?:[0-9]+|GPU-[a-fA-F0-9-]+)", self.requested_gpu):
+        if not re.fullmatch(GPU_REFERENCE, self.requested_gpu):
             raise ValidationError({"requested_gpu": "Select a GPU index or full UUID."})
         path = PurePosixPath(self.entrypoint)
         if (

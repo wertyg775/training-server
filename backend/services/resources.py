@@ -1,4 +1,8 @@
-"""GPU resource sampling and the single-GPU monitoring overview."""
+"""GPU resource sampling and the single-GPU monitoring overview.
+
+Vendor-neutral: readings arrive already parsed and range-checked from the
+executor's GPU backend (`backend.gpu`), whether NVIDIA or AMD.
+"""
 
 import logging
 
@@ -40,29 +44,6 @@ def record_heartbeat(gpus):
         logger.exception("Could not record the worker heartbeat")
 
 
-def parse_gpu_sample(raw):
-    """Parse an `utilization, used, total` nvidia-smi CSV line into floats.
-
-    Returns (utilization, used_mib, total_mib), or None when the line is
-    malformed or the values are out of range.
-    """
-    if not isinstance(raw, str) or not raw.strip():
-        return None
-
-    parts = [part.strip() for part in raw.strip().splitlines()[-1].split(",")]
-    if len(parts) != 3:
-        return None
-
-    try:
-        utilization, used, total = (float(part) for part in parts)
-    except ValueError:
-        return None
-
-    if not 0 <= utilization <= 100 or used < 0 or not 0 < total or used > total:
-        return None
-    return utilization, used, total
-
-
 def sample_execution(execution, executor):
     """Store one resource sample for a running execution and trim the cap.
 
@@ -70,7 +51,7 @@ def sample_execution(execution, executor):
     training lifecycle. Returns the stored sample, or None.
     """
     try:
-        parsed = parse_gpu_sample(executor.gpu_sample(execution.assigned_gpu))
+        parsed = executor.gpu_sample(execution.assigned_gpu)
         if parsed is None:
             logger.warning("Unparseable GPU sample for execution %s", execution.pk)
             return None

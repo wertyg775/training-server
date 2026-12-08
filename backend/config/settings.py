@@ -33,6 +33,8 @@ TRAINING_WORK_ROOT = Path(
     os.environ.get("TRAINING_WORK_ROOT", str(BASE_DIR / "data" / "worker"))
 )
 TRAINING_GPUS = os.environ.get("TRAINING_GPUS", "0").split(",")
+# GPU backend for the worker and validation containers: auto, nvidia or amd.
+TRAINING_GPU_VENDOR = os.environ.get("TRAINING_GPU_VENDOR", "auto")
 TRAINING_BUILD_TIMEOUT = int(os.environ.get("TRAINING_BUILD_TIMEOUT", "1800"))
 LOCAL_DB_PATH = BASE_DIR / "data" / "db.sqlite3"
 SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "development-only-training-server")

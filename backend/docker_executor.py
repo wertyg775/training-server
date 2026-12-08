@@ -10,6 +10,8 @@ import tempfile
 import uuid
 from pathlib import Path, PurePosixPath
 
+from backend.gpu import GPU_REFERENCE, GpuBackend, detect_backend
+
 LABEL = "training-server.managed"
 LOG_FETCH_LINES = 50_000
 
@@ -19,49 +21,28 @@ class ContainerNotFound(ValueError):
 
 
 class DockerExecutor:
-    """Wrapper around Docker and nvidia-smi CLIs for managed training containers."""
+    """Wrapper around the Docker CLI for managed training containers.
+
+    GPU discovery, sampling and device flags come from a vendor `GpuBackend`
+    (NVIDIA or AMD), detected on first use unless one is passed in.
+    """
+
+    def __init__(self, gpu_backend: GpuBackend | None = None):
+        self._gpu_backend = gpu_backend
+
+    @property
+    def gpu_backend(self) -> GpuBackend:
+        if self._gpu_backend is None:
+            self._gpu_backend = detect_backend()
+        return self._gpu_backend
 
     def gpu_devices(self):
-        """Resolve GPU indexes to stable UUIDs so aliases share a reservation."""
-        output = subprocess.run(
-            ["nvidia-smi", "--query-gpu=index,uuid", "--format=csv,noheader,nounits"],
-            capture_output=True,
-            text=True,
-            check=True,
-            timeout=30,
-        ).stdout
+        """Resolve GPU indexes to stable IDs so aliases share a reservation."""
+        return self.gpu_backend.devices()
 
-        devices = {}
-        for line in output.splitlines():
-            index, separator, identifier = line.partition(",")
-            index, identifier = index.strip(), identifier.strip()
-            if (
-                not separator
-                or not index.isdigit()
-                or not re.fullmatch(r"GPU-[a-fA-F0-9-]+", identifier)
-            ):
-                raise ValueError("Could not read GPU identities from nvidia-smi.")
-            devices[index] = identifier
-
-        if not devices:
-            raise ValueError("No NVIDIA GPUs are available.")
-        return devices
-
-    def gpu_sample(self, gpu: str) -> str:
-        """Return one `utilization, used MiB, total MiB` CSV line for a GPU."""
-        return subprocess.run(
-            [
-                "nvidia-smi",
-                "--query-gpu=utilization.gpu,memory.used,memory.total",
-                "--format=csv,noheader,nounits",
-                "-i",
-                gpu,
-            ],
-            capture_output=True,
-            text=True,
-            check=True,
-            timeout=30,
-        ).stdout.strip()
+    def gpu_sample(self, gpu: str):
+        """Return `(utilization %, used MiB, total MiB)` for a GPU, or None."""
+        return self.gpu_backend.sample(gpu)
 
     def _run(self, *args):
         """Run a short-lived Docker CLI command and return stripped stdout."""
@@ -85,7 +66,7 @@ class DockerExecutor:
             raise ValueError("Invalid job ID")
         if not image or image.startswith("-"):
             raise ValueError("Supply an image name")
-        if not re.fullmatch(r"(?:[0-9]+|GPU-[a-fA-F0-9-]+)", gpu):
+        if not re.fullmatch(GPU_REFERENCE, gpu):
             raise ValueError("Select one GPU index or UUID")
 
         output = output.resolve(strict=True)
@@ -130,8 +111,7 @@ class DockerExecutor:
             job_id,
             "--label",
             LABEL + "=true",
-            "--gpus",
-            "device=" + gpu,
+            *self.gpu_backend.docker_args(gpu),
             "--user",
             f"{os.getuid()}:{os.getgid()}",
             "--cap-drop",
